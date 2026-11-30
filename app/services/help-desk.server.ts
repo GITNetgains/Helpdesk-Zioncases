@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { categoryKeys, classifyTicket, classifyWithChoice, resolutionKeys, rootCauseKeys, subcategoryKeys, taxonomyLabel } from "./help-desk-taxonomy";
 import { loadTaxonomy } from "./help-desk-taxonomy.server";
+import { loadCustomerForm } from "./help-desk-form.server";
 import { asksToClearChat, CHAT_ARCHIVED, CHAT_CLEARED, readAssistantCopy, withFirstName } from "./help-desk-assistant";
 import { ADDRESS_FIELDS, cancelScopes, CHAT_TOPIC, editActions, deliveryIssues, imagesRequired, shippingMethods, isLostClaim, isMissingClaim, isReturnClaim, isWarrantyClaim, lostPreferences, returnResolutions, ticketStatuses, countries, MAX_IMAGES, MAX_IMAGE_BYTES, MAX_MESSAGE_LENGTH, MAX_VIDEO_BYTES, VIDEO_FORMATS_LABEL, looksLikeVideo, videoFormat, issueResolutions, orderTypes, priorities, productParts, topics, updates, validateHelpDesk, type HelpDeskValues } from "./help-desk";
 
@@ -150,7 +151,7 @@ export async function submitTicket(db: PrismaClient, shop: string, form: FormDat
   // Checked per product below; the overall rules see one product's worth.
   const files = perProduct.length ? perProduct.flatMap((item) => item.images).slice(0, MAX_IMAGES)
     : returns || question || lostClaim || (order && (values.orderType === orderTypes[1] || wrongProduct)) ? fileList("images") : [];
-  const errors = validateHelpDesk(values, products, files, receivedProducts);
+  const errors = validateHelpDesk(values, products, files, receivedProducts, await loadCustomerForm(db, shop));
   const image = (file: File) => ["image/jpeg", "image/png", "image/webp"].includes(file.type) && file.size > 0 && file.size <= MAX_IMAGE_BYTES;
   const video = (file: File) => looksLikeVideo(file) && file.size > 0 && file.size <= MAX_VIDEO_BYTES;
   if (perProduct.some((item) => !item.note && !item.part && !item.asked)) errors.details = "Tell us what's wrong with each product.";

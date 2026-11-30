@@ -7,6 +7,7 @@ import { countryName, defaultMacros, suggestTags, MAX_MESSAGE_LENGTH, priorities
 import { addStaffMessage, classifyUnsorted, deleteTickets, readHelpDeskForm, startModification, submitTicket, updateTickets } from "./help-desk.server";
 import { categoryKeys, defectTypes, isDefectType, rootCauseKeys, subcategoryKeys } from "./help-desk-taxonomy";
 import { addTaxonomyItem, deleteTaxonomyItem, loadTaxonomy, moveTaxonomyItem, updateTaxonomyItem } from "./help-desk-taxonomy.server";
+import { addFormItem, deleteFormItem, loadFormRows, moveFormItem, updateFormItem } from "./help-desk-form.server";
 import { cachedProducts, emailConfigured, loadShop, sendTestEmail, trackingUrl } from "./help-desk-email.server";
 import { ordersByEmail, syncTicketOrder } from "./help-desk-orders.server";
 import { cancelOrderInShopify, confirmItemsCancelled, decideCancellation, refundMethods, type RefundMethod } from "./help-desk-cancel.server";
@@ -94,7 +95,7 @@ export async function ensureAssistantCopy(client: typeof db, shop: string, saved
 }
 
 export async function loadSettings({ admin, shop, settings, staff, base }: Context) {
-  const [macros, store, shippingSetup, shipStationStores, shipStationCarriers, articles, unanswered, answerSources] = await Promise.all([
+  const [macros, store, shippingSetup, shipStationStores, shipStationCarriers, articles, unanswered, answerSources, , formRows] = await Promise.all([
     db.helpDeskMacro.findMany({ where: { shop }, orderBy: { createdAt: "asc" } }),
     loadShop(admin).catch(() => ({ name: "", email: "", url: "" })),
     loadShippingSetup(admin, shop),
@@ -112,10 +113,12 @@ export async function loadSettings({ admin, shop, settings, staff, base }: Conte
     unansweredSearches(db, shop),
     shopifySourcesStatus(db, admin, shop),
     ensureAssistantCopy(db, shop, settings.assistantCopy),
+    // The storefront form's wording, to edit in Settings › Form options.
+    loadFormRows(db, shop),
   ]);
   return data({
     articles: articles.map(({ id, question, answer, keywords, collection, action, helpful, notHelpful, updatedAt }) => ({ id, question, answer, keywords, collection, action, helpful, notHelpful, updatedAt })),
-    unanswered, answerSources,
+    unanswered, answerSources, formRows,
     // ai: Claude reads the messages (ANTHROPIC_API_KEY on the server); otherwise keyword matching.
     assistant: { enabled: settings.assistantEnabled, copy: readAssistantCopy(settings.assistantCopy), ai: aiAssistantEnabled() },
     ...base, macros: macros.map(({ id, title, body, category, subcategory }) => ({ id, title, body, category, subcategory })), storeEmail: store.email, staff,
@@ -644,6 +647,26 @@ export const helpDeskAction = async ({ request }: ActionFunctionArgs) => {
       }
       case "taxonomy-move": {
         const result = await moveTaxonomyItem(db, shop, text("id"), text("direction") === "up" ? "up" : "down");
+        return data<ActionResult>(result, { status: Object.keys(result.errors).length ? 400 : 200 });
+      }
+      // Settings › Form options: the storefront form's wording.
+      case "form-update": {
+        const result = await updateFormItem(db, shop, text("id"), {
+          ...(form.has("label") ? { label: text("label") } : {}), ...(form.has("description") ? { description: text("description") } : {}),
+          ...(form.has("extra") ? { extra: text("extra") } : {}), ...(form.has("enabled") ? { enabled: text("enabled") === "true" } : {}),
+        });
+        return data<ActionResult>(result, { status: Object.keys(result.errors).length ? 400 : 200 });
+      }
+      case "form-add": {
+        const result = await addFormItem(db, shop, { kind: text("kind"), label: text("label") });
+        return data<ActionResult>(result, { status: Object.keys(result.errors).length ? 400 : 200 });
+      }
+      case "form-delete": {
+        const result = await deleteFormItem(db, shop, text("id"));
+        return data<ActionResult>(result, { status: Object.keys(result.errors).length ? 400 : 200 });
+      }
+      case "form-move": {
+        const result = await moveFormItem(db, shop, text("id"), text("direction") === "up" ? "up" : "down");
         return data<ActionResult>(result, { status: Object.keys(result.errors).length ? 400 : 200 });
       }
       case "assistant-settings": {

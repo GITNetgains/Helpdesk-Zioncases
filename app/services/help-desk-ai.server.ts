@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Answer } from "./help-desk-articles.server";
 import { requestSteps } from "./help-desk-steps";
+import type { FormGroup } from "./help-desk-form";
 
 // The chat assistant's understanding, with Claude: it reads the customer's
 // message the way a person would (any wording, typos, several questions in
@@ -63,8 +64,8 @@ const SCHEMA = {
 
 // Each source, with the request form's steps for what it's about, so the AI
 // can walk a customer through doing it.
-const sourceText = (sources: Answer[]) => sources.map((source) => {
-  const steps = source.action ? requestSteps(source.action) : [];
+const sourceText = (sources: Answer[], groups?: FormGroup[]) => sources.map((source) => {
+  const steps = source.action ? requestSteps(source.action, groups) : [];
   const how = steps.length ? `\nSteps on the request form:\n${steps.map((step, index) => `${index + 1}. ${step}`).join("\n")}` : "";
   return `<source id="${source.id}" kind="${source.source}">\n${source.question}\n${source.answer}${how}\n</source>`;
 }).join("\n");
@@ -73,7 +74,7 @@ const sourceText = (sources: Answer[]) => sources.map((source) => {
 // be asked (no key, timeout, API error) or said something unusable, so the
 // caller falls back to the keyword matching.
 // request: the customer's request on this page (its issue, status and what they wrote), if any.
-export async function aiDecide(input: { message: string; history: AiTurn[]; knowledge: Answer[]; products: Answer[]; storeName?: string; request?: string }): Promise<AiResult | null> {
+export async function aiDecide(input: { message: string; history: AiTurn[]; knowledge: Answer[]; products: Answer[]; storeName?: string; request?: string; groups?: FormGroup[] }): Promise<AiResult | null> {
   if (!aiAssistantEnabled() || !input.knowledge.length) return null;
   const known = new Map([...input.knowledge, ...input.products].map((source) => [source.id, source]));
   const history = input.history.slice(-8).map((turn) => `${turn.role}: ${turn.text.slice(0, 1200)}`).join("\n\n");
@@ -88,7 +89,7 @@ export async function aiDecide(input: { message: string; history: AiTurn[]; know
       // message only pays for the conversation.
       system: [
         { type: "text", text: RULES },
-        { type: "text", text: `${input.storeName ? `Store: ${input.storeName}\n\n` : ""}<sources>\n${sourceText(input.knowledge)}\n</sources>`, cache_control: { type: "ephemeral" } },
+        { type: "text", text: `${input.storeName ? `Store: ${input.storeName}\n\n` : ""}<sources>\n${sourceText(input.knowledge, input.groups)}\n</sources>`, cache_control: { type: "ephemeral" } },
       ],
       messages: [{
         role: "user",

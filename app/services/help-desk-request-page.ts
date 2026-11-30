@@ -1,7 +1,7 @@
 import { addressFromValues, addressLines, cancelScopes, countries, countryName, fieldLabels, PROVINCES, VIDEO_EXTENSIONS, type ShippingAddress, parseEditRequest } from "./help-desk";
 import { ASSISTANT_AVATAR, nameInitial } from "./help-desk-avatar";
 import { CHAT_ARCHIVED } from "./help-desk-assistant";
-import { REFUND_DISCLAIMER } from "./help-desk-form";
+import { starterForm, type CustomerForm } from "./help-desk-form";
 
 // The customer-facing pages served through the app proxy: the private request
 // page and the lookup page. They are returned as Liquid so the store's theme
@@ -974,8 +974,8 @@ const SCRIPT = `<script>
   }
 
   function cancelForm(body, order) {
-    var reasons = [['Ordered by mistake', 'Ordered by mistake'], ['Ordered the wrong item, size or color', 'Ordered the wrong item, size or color'], ['Found a better price', 'Found a better price'],
-      ['Delivery will take too long', 'Delivery will take too long'], ['Duplicate order', 'Duplicate order'], ['Changed my mind', 'Changed my mind'], ['Other', 'Other']];
+    // The store's cancel reasons (Settings › Form options).
+    var reasons = (readJson('hdt-cancel-reasons') || ['Changed my mind']).map(function (reason) { return [reason, reason]; });
     var form = el('form', { class: 'hdt-dialog-form' }, [
       el('p', { class: 'hdt-dialog-lead', text: 'Cancel order ' + order.name + ' (' + order.total + ')? The whole order is cancelled and refunded to your original payment method. This can\\'t be undone.' }),
       el('ul', { class: 'hdt-dialog-items' }, order.items.map(function (item) { return el('li', { text: item.quantity + ' × ' + item.title + (item.variant ? ' (' + item.variant + ')' : '') }); })),
@@ -1122,8 +1122,9 @@ const ORDER_ACTION_BUTTONS = `<div class="hdt-self" role="group" aria-label="Cha
 // Countries and states for the address form, as JSON the page's script reads
 // (no "}}" or "{%": the page is rendered as Liquid by the theme).
 const jsonForPage = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c").replace(/\}\}/g, "} }").replace(/\{\{/g, "{ {").replace(/\{%/g, "{ %");
-const SELF_SERVICE_DATA = () => `<script type="application/json" id="hdt-countries">${jsonForPage(countries.map(({ code, name }) => [code, name]))}</script>
-<script type="application/json" id="hdt-provinces">${jsonForPage(PROVINCES)}</script>`;
+const SELF_SERVICE_DATA = (cancelReasons: readonly string[]) => `<script type="application/json" id="hdt-countries">${jsonForPage(countries.map(({ code, name }) => [code, name]))}</script>
+<script type="application/json" id="hdt-provinces">${jsonForPage(PROVINCES)}</script>
+<script type="application/json" id="hdt-cancel-reasons">${jsonForPage(cancelReasons)}</script>`;
 
 function botBody(text: string) {
   const lines = text.split(/\r?\n/);
@@ -1203,6 +1204,8 @@ export type RequestPageExtras = {
   shipment?: PageShipment | null;
   // The store's VAPID public key: the bell turns on browser notifications of team replies.
   pushKey?: string;
+  // The store's wording (Settings › Form options): the refund's timing and the cancel reasons.
+  form?: Pick<CustomerForm, "refundDisclaimer" | "cancelReasons">;
 };
 
 const safeUrl = (url: string) => /^https:\/\//i.test(url) ? url : "";
@@ -1271,9 +1274,9 @@ ${ticket.returnDecidedAt ? `<p>Updated ${time(ticket.returnDecidedAt)}</p>` : ""
 }
 
 // A return for a refund: when the money comes back.
-function refundCard(values: Record<string, string>) {
+function refundCard(values: Record<string, string>, disclaimer: string) {
   if (values.resolution !== "Refund") return "";
-  return `<div class="hdt-card hdt-pad hdt-help"><h2>Your refund</h2><p>${escape(REFUND_DISCLAIMER)}</p><p>We refund to your original payment method once the product is received and checked.</p></div>`;
+  return `<div class="hdt-card hdt-pad hdt-help"><h2>Your refund</h2><p>${escape(disclaimer)}</p><p>We refund to your original payment method once the product is received and checked.</p></div>`;
 }
 
 const EDIT_COPY: Record<string, string> = {
@@ -1385,6 +1388,7 @@ const productList = (heading: string, products: PageProduct[]) => products.lengt
 
 export function renderRequestPage(ticket: RequestPageTicket, extras: RequestPageExtras) {
   const state = extras.state ?? {};
+  const form = extras.form ?? starterForm();
   const values = JSON.parse(ticket.details) as Record<string, string>;
   const chat = ticket.channel === "chat";
   const copy = STATUS_COPY[ticket.status] ?? { title: ticket.status, text: "" };
@@ -1502,12 +1506,12 @@ ${foot}
 </div>
 <button type="button" class="hdt-chat-launcher" aria-label="Open chat with our support team" title="Chat with our support team" aria-controls="hdt-chatbox" aria-expanded="false"><span class="hdt-chat-launcher-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span></button>
 <aside class="hdt-aside">
-${cancellationCard(ticket, values.orderNumber ? `Order ${values.orderNumber}` : "", values.cancelScope === cancelScopes[1])}${addressCard(ticket, values)}${returnCard(ticket, values.orderNumber ? `Order ${values.orderNumber}` : "")}${refundCard(values)}${editCard(ticket, values)}${replacementCard(ticket)}${quoteCard(ticket)}
+${cancellationCard(ticket, values.orderNumber ? `Order ${values.orderNumber}` : "", values.cancelScope === cancelScopes[1])}${addressCard(ticket, values)}${returnCard(ticket, values.orderNumber ? `Order ${values.orderNumber}` : "")}${refundCard(values, form.refundDisclaimer)}${editCard(ticket, values)}${replacementCard(ticket)}${quoteCard(ticket)}
 <div class="hdt-card hdt-pad"><h2>Request summary</h2><dl style="margin-top:8px">${summary}</dl></div>
 ${shipmentCard(extras.shipment)}
 <div class="hdt-card hdt-pad hdt-help"><h2>Good to know</h2>
 <p>This page is private to you. Keep the link to yourself: anyone with it can see this request.</p>
 <p>Looking for another request? <a href="?ticket=">Find it with its number</a>.</p></div>
 </aside>
-</div>${values.orderNumber && !resolved ? SELF_SERVICE_DATA() : ""}`, ` data-hdt-stamp="${escape(stamp)}" data-hdt-token="${escape(ticket.accessToken)}"${push ? ` data-hdt-push="${escape(extras.pushKey!)}"` : ""}${resolved ? "" : " data-chat-open data-chat-locked"}`);
+</div>${values.orderNumber && !resolved ? SELF_SERVICE_DATA(form.cancelReasons) : ""}`, ` data-hdt-stamp="${escape(stamp)}" data-hdt-token="${escape(ticket.accessToken)}"${push ? ` data-hdt-push="${escape(extras.pushKey!)}"` : ""}${resolved ? "" : " data-chat-open data-chat-locked"}`);
 }

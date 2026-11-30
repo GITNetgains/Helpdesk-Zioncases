@@ -14,7 +14,7 @@ import { switchTheme, THEME_MODES, useThemeMode, type ThemeMode } from "../compo
 
 // Help Desk settings: /app/help-desk/settings/:part, with every part and how
 // it stands on the settings home (/app/help-desk/settings).
-const SETTINGS_PARTS = ["overview", "email", "team", "storefront", "assistant", "articles", "replies", "categories", "photos", "shipping", "shipstation", "appearance"];
+const SETTINGS_PARTS = ["overview", "email", "team", "storefront", "form", "assistant", "articles", "replies", "categories", "photos", "shipping", "shipstation", "appearance"];
 
 export const loader = async ({ request }: LoaderFunctionArgs) => loadSettings(await adminContext(request));
 
@@ -733,6 +733,153 @@ function CategoriesGuide() {
   </>;
 }
 
+type FormRowData = SettingsData["formRows"][number];
+
+// One piece of the storefront form's wording: what it says (and its
+// description or placeholder), on or off, its place in the list, and delete
+// for the store's own. Renaming changes only what customers read: the request
+// is still filed under the same category.
+function FormItemRow({ row, title, about, extra, toggle = true, first, last }: {
+  row: FormRowData; title: string; about?: string; extra?: string; toggle?: boolean; first: boolean; last: boolean;
+}) {
+  const save = useFetcher<typeof action>();
+  const other = useFetcher<typeof action>();
+  const [label, setLabel] = useState(row.label);
+  const [description, setDescription] = useState(row.description);
+  const [placeholder, setPlaceholder] = useState(row.extra);
+  useEffect(() => { setLabel(row.label); setDescription(row.description); setPlaceholder(row.extra); }, [row.label, row.description, row.extra]);
+  useResultToast(save, "Saved");
+  useResultToast(other, "Updated");
+  const textOnly = row.kind === "formText";
+  const dirty = (!textOnly && label !== row.label) || (about !== undefined && description !== row.description) || (extra !== undefined && placeholder !== row.extra);
+  const busy = save.state !== "idle" || other.state !== "idle";
+  const errors = { ...(other.data?.errors ?? {}), ...(save.data?.errors ?? {}) };
+  const act = (data: Record<string, string>) => void other.submit({ id: row.id, ...data }, { method: "post" });
+  const reset = () => { setLabel(row.label); setDescription(row.description); setPlaceholder(row.extra); };
+  return <s-stack gap="small-200">
+    <s-grid gridTemplateColumns={textOnly ? "minmax(0, 1fr)" : "minmax(0, 1fr) auto"} gap="small-300" alignItems="end">
+      {!textOnly && <s-text-field label={title} value={label} maxLength={80} error={errors.label}
+        onInput={(event) => setLabel(event.currentTarget.value ?? "")} />}
+      {!textOnly && <s-stack direction="inline" gap="small-100" alignItems="center">
+        {toggle && <s-switch label="Offered" labelAccessibilityVisibility="exclusive" checked={row.enabled} disabled={busy}
+          onChange={(event) => act({ intent: "form-update", enabled: String(event.currentTarget.checked ?? false) })} />}
+        <s-button variant="tertiary" icon="arrow-up" accessibilityLabel="Move up" disabled={busy || first} onClick={() => act({ intent: "form-move", direction: "up" })} />
+        <s-button variant="tertiary" icon="arrow-down" accessibilityLabel="Move down" disabled={busy || last} onClick={() => act({ intent: "form-move", direction: "down" })} />
+        {!row.starter && <s-button variant="tertiary" tone="critical" icon="delete" accessibilityLabel="Delete" disabled={busy}
+          onClick={() => act({ intent: "form-delete" })} />}
+      </s-stack>}
+    </s-grid>
+    {about !== undefined && <s-text-area label={about} rows={2} value={description} maxLength={300} error={errors.description}
+      onInput={(event) => setDescription(event.currentTarget.value ?? "")} />}
+    {extra !== undefined && <s-text-field label={extra} value={placeholder} maxLength={300} error={errors.extra}
+      onInput={(event) => setPlaceholder(event.currentTarget.value ?? "")} />}
+    {dirty && <s-stack direction="inline" gap="small-200">
+      <s-button variant="primary" loading={save.state !== "idle"} disabled={!textOnly && !label.trim()}
+        onClick={() => void save.submit({ intent: "form-update", id: row.id, ...(textOnly ? {} : { label }), ...(about !== undefined ? { description } : {}), ...(extra !== undefined ? { extra: placeholder } : {}) }, { method: "post" })}>Save</s-button>
+      <s-button variant="tertiary" onClick={reset}>Cancel</s-button>
+    </s-stack>}
+    {errors.form && <s-text tone="critical">{errors.form}</s-text>}
+    {!row.enabled && <s-text color="subdued">Turned off: customers don&rsquo;t see it on the form.</s-text>}
+  </s-stack>;
+}
+
+// Adds the store's own cancel reason or place of purchase.
+function FormItemAdd({ kind, label: title }: { kind: string; label: string }) {
+  const fetcher = useFetcher<typeof action>();
+  const [label, setLabel] = useState("");
+  useResultToast(fetcher, "Added");
+  useEffect(() => {
+    if (fetcher.state === "idle" && fetcher.data && !Object.keys(fetcher.data.errors).length) setLabel("");
+  }, [fetcher.state, fetcher.data]);
+  const errors = fetcher.data?.errors ?? {};
+  return <s-grid gridTemplateColumns="minmax(0, 1fr) auto" gap="small-300" alignItems="end">
+    <s-text-field label={title} value={label} maxLength={80} error={errors.label ?? errors.form} onInput={(event) => setLabel(event.currentTarget.value ?? "")} />
+    <s-button loading={fetcher.state !== "idle"} disabled={!label.trim()}
+      onClick={() => void fetcher.submit({ intent: "form-add", kind, label }, { method: "post" })}>Add</s-button>
+  </s-grid>;
+}
+
+// A list of rows, each with its place in it.
+function FormItemList({ rows, title, about, extra, toggle }: { rows: FormRowData[]; title: string; about?: string; extra?: string; toggle?: boolean }) {
+  return <>{rows.map((row, index) => <FormItemRow key={row.id} row={row} title={title} about={about} extra={extra} toggle={toggle} first={index === 0} last={index === rows.length - 1} />)}</>;
+}
+
+// Settings › Form options: everything the storefront form says, kept in the
+// database. What each choice does (the questions it asks, the category it
+// files the request under) stays the same; the store changes the wording,
+// which choices are offered and their order.
+function FormOptions({ rows }: { rows: FormRowData[] }) {
+  const of = (kind: string, parent?: string) => rows.filter((row) => row.kind === kind && (parent === undefined || row.parent === parent));
+  const topics = of("formGroup");
+  const kinds = of("formKind");
+  const text = of("formText");
+  const offered = of("formOption").filter((row) => row.enabled).length;
+  return <>
+    <SettingsIntro icon="store" tone="red" title="Form options" description="Everything customers read on the storefront form: the topics, their options, the reasons and the lists to pick from. Reword, reorder or turn off any of them. Each choice still asks the same questions and files the request under the same category."
+      status={`${topics.filter((row) => row.enabled).length} topics, ${offered} options`} statusTone="success" />
+
+    <s-section heading="Topics and their options">
+      <s-stack gap="base">
+        <s-text color="subdued">&ldquo;How can we help?&rdquo; offers these topics, and each topic its options. An option&rsquo;s description shows once it&rsquo;s picked; its example shows in the box where customers describe the problem. A topic with every option turned off isn&rsquo;t shown.</s-text>
+        {topics.map((topic, index) => <s-box key={topic.id} border="base" borderRadius="base" padding="base">
+          <s-stack gap="base">
+            <FormItemRow row={topic} title="Topic" about="Hint under the topic" first={index === 0} last={index === topics.length - 1} />
+            <s-stack gap="base">
+              <s-text type="strong">Options</s-text>
+              <FormItemList rows={of("formOption", topic.key)} title="Option" about="Description" extra="Example in the details box" />
+            </s-stack>
+          </s-stack>
+        </s-box>)}
+      </s-stack>
+    </s-section>
+
+    <s-section heading="What happened? (product issues)">
+      <s-stack gap="base">
+        <s-text color="subdued">Damaged, wrong or poor-quality items ask what happened, then what exactly is wrong (any number ticked). The request is filed under the first one ticked.</s-text>
+        {kinds.map((kind, index) => <s-box key={kind.id} border="base" borderRadius="base" padding="base">
+          <s-stack gap="base">
+            <FormItemRow row={kind} title="Choice" about="Hint" toggle={false} first={index === 0} last={index === kinds.length - 1} />
+            {of("formDetail", kind.key).length > 0 && <s-stack gap="small-200">
+              <s-text type="strong">What&rsquo;s wrong</s-text>
+              <FormItemList rows={of("formDetail", kind.key)} title="Detail" />
+            </s-stack>}
+          </s-stack>
+        </s-box>)}
+      </s-stack>
+    </s-section>
+
+    <s-section heading="Reasons for a return">
+      <s-stack gap="base">
+        <s-text color="subdued">&ldquo;Why are you returning it?&rdquo; on an exchange or refund. Each reason files the return under its own sub-category; &ldquo;Something else&rdquo; is always offered.</s-text>
+        <FormItemList rows={of("formReason")} title="Reason" />
+      </s-stack>
+    </s-section>
+
+    <s-section heading="Reasons for cancelling">
+      <s-stack gap="base">
+        <s-text color="subdued">Asked when a customer cancels an order, on the form and in the chat. &ldquo;Other&rdquo; asks them to explain.</s-text>
+        <FormItemList rows={of("cancelReason")} title="Reason" />
+        <FormItemAdd kind="cancelReason" label="Add a reason" />
+      </s-stack>
+    </s-section>
+
+    <s-section heading="Where they bought it">
+      <s-stack gap="base">
+        <s-text color="subdued">Asked on a warranty claim when the order isn&rsquo;t found.</s-text>
+        <FormItemList rows={of("purchasePlace")} title="Place" />
+        <FormItemAdd kind="purchasePlace" label="Add a place" />
+      </s-stack>
+    </s-section>
+
+    {text.length > 0 && <s-section heading="Refund timing">
+      <s-stack gap="base">
+        <s-text color="subdued">Shown before a refund request is sent, and on the customer&rsquo;s request page.</s-text>
+        <FormItemList rows={text} title="Refund timing" about="Refund timing" />
+      </s-stack>
+    </s-section>}
+  </>;
+}
+
 // Shipping Times on the storefront form: the store's own Shopify zones and
 // rates, with the transit days Shopify doesn't store for custom rates.
 const SOURCE_LABELS: Record<TransitSource, string> = {
@@ -867,7 +1014,7 @@ function ShippingTimes({ shipping }: { shipping: SettingsData["shipping"] }) {
 // One settings part: where it lives, what it's for and how it stands now.
 type SettingsPart = { id: string; label: string; icon: SettingsIcon; tone: Tone; description: string; status: string; statusTone: StatusTone };
 const PART_GROUPS = [
-  { label: "Customer experience", parts: ["storefront", "assistant", "articles", "replies"] },
+  { label: "Customer experience", parts: ["storefront", "form", "assistant", "articles", "replies"] },
   { label: "Team and alerts", parts: ["email", "team"] },
   { label: "Orders and shipping", parts: ["shipping", "shipstation", "categories"] },
   { label: "Security and display", parts: ["photos", "appearance"] },
@@ -948,6 +1095,8 @@ function SettingsScreen({ screen }: { screen: SettingsData }) {
   const parts: SettingsPart[] = [
     { id: "storefront", label: "Storefront form", icon: "store", tone: "red", description: "The form customers use to send requests, and their private chat page.",
       status: formLive ? "Live on your store" : "Not added yet", statusTone: formLive ? "success" : "warning" },
+    { id: "form", label: "Form options", icon: "store", tone: "red", description: "The form's topics, options, reasons and lists, in your words.",
+      status: `${screen.formRows.filter((row) => row.kind === "formOption" && row.enabled).length} options offered`, statusTone: "success" },
     { id: "assistant", label: "Chat assistant", icon: "wand", tone: "blue", description: "Answers customers on their request page, and passes the chat on when they ask for a person.",
       status: !screen.assistant.enabled ? "Off" : screen.assistant.ai ? "On, with AI" : "On, keyword matching", statusTone: !screen.assistant.enabled ? "neutral" : screen.assistant.ai ? "success" : "info" },
     { id: "articles", label: "Help articles", icon: "chat", tone: "blue", description: "Answers customers find by searching your form, and that the assistant answers from.",
@@ -1026,6 +1175,7 @@ function SettingsScreen({ screen }: { screen: SettingsData }) {
     </>}
 
     {part === "categories" && <CategoriesGuide />}
+    {part === "form" && <FormOptions rows={screen.formRows} />}
 
     {part === "appearance" && <AppearanceSettings />}
 

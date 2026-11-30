@@ -1,4 +1,4 @@
-import { formGroups, type FormOption } from "./help-desk-form";
+import { formGroups, type FormGroup, type FormOption } from "./help-desk-form";
 
 // How to do something with the Help Desk form, step by step, the way the form
 // asks for it. An answer's action ("Orders › Cancel Order") names the topic
@@ -59,11 +59,11 @@ const aboutAnOrder = (option: FormOption & { section: string }) => ORDER_FLOWS.i
 const PRODUCT_SECTIONS = ["Product Compatibility", "Product Education"];
 
 // How to reach an option from the start of the form.
-function startSteps(groupLabel: string, option: FormOption & { section: string }): string[] {
+function startSteps({ key, label: groupLabel }: FormGroup, option: FormOption & { section: string }): string[] {
   if (aboutAnOrder(option)) return [
     "On our Help Desk page, choose \"I have a question about an order\".",
     `Pick your order (or "My order isn't listed").`,
-    `Choose ${groupLabel === "Other Queries" ? "Other order questions" : groupLabel} as the category (if it asks) and ${option.label} under "What would you like to do?", then press Continue with this order.`,
+    `Choose ${key === "Other Queries" ? "Other order questions" : groupLabel} as the category (if it asks) and ${option.label} under "What would you like to do?", then press Continue with this order.`,
   ];
   if (option.flow === "international" && option.region === "international") return ["On our Help Desk page, choose \"My question isn't about an order\".", "Press International Shipping."];
   if (PRODUCT_SECTIONS.includes(option.section)) return [
@@ -74,13 +74,14 @@ function startSteps(groupLabel: string, option: FormOption & { section: string }
 }
 
 // The steps for an answer's action, or none when the action isn't on the form.
-export function requestSteps(action: string): string[] {
-  const [groupLabel, optionLabel] = action.split(" › ").map((part) => part.trim());
-  const group = formGroups.find((entry) => entry.label === groupLabel);
+// groups: the store's form (Settings › Form options); the action names each by its key.
+export function requestSteps(action: string, groups: FormGroup[] = formGroups): string[] {
+  const [groupKey, optionKey] = action.split(" › ").map((part) => part.trim());
+  const group = groups.find((entry) => entry.key === groupKey);
   if (!group) return [];
-  const option = optionLabel ? group.options.find((entry) => entry.label === optionLabel) : undefined;
-  if (!option) return optionLabel ? [] : [`On our Help Desk page, press "See all topics" and choose ${group.label}.`, "Choose the option that fits your question, and follow the steps it shows.", SUBMIT];
-  return [...startSteps(group.label, option), ...flowSteps(option)];
+  const option = optionKey ? group.options.find((entry) => entry.key === optionKey) : undefined;
+  if (!option) return optionKey ? [] : [`On our Help Desk page, press "See all topics" and choose ${group.label}.`, "Choose the option that fits your question, and follow the steps it shows.", SUBMIT];
+  return [...startSteps(group, option), ...flowSteps(option)];
 }
 
 // "How do I...", "can I...", "what are the steps": the customer wants to know how to do it.
@@ -95,7 +96,7 @@ export const wantsToDo = (text: string) => WANTS_TO.test(text);
 export const wantsSteps = (text: string) => asksHow(text) || wantsToDo(text);
 
 // The steps as the end of the assistant's answer.
-export function stepsText(action: string): string {
-  const steps = requestSteps(action);
+export function stepsText(action: string, groups: FormGroup[] = formGroups): string {
+  const steps = requestSteps(action, groups);
   return steps.length ? `How to do it:\n\n${steps.map((step, index) => `${index + 1}. ${step}`).join("\n")}` : "";
 }

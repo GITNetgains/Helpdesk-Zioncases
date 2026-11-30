@@ -345,7 +345,11 @@ export function imagesRequired(values: HelpDeskValues) {
     || (values.topic === topics[3] && (values.orderType === orderTypes[2] || (values.orderType === orderTypes[1] && issues.slice(0, 3).includes(values.issue))));
 }
 
-export function validateHelpDesk(values: HelpDeskValues, products: string[], files: Attachment[], receivedProducts: string[] = []) {
+// The store's own lists, from Settings › Form options (the app's until it saves its own).
+export type FormLists = { cancelReasons: readonly string[]; cancelOther: string; purchasePlaces: readonly string[] };
+const STARTER_LISTS: FormLists = { cancelReasons, cancelOther: "Other", purchasePlaces };
+
+export function validateHelpDesk(values: HelpDeskValues, products: string[], files: Attachment[], receivedProducts: string[] = [], lists: FormLists = STARTER_LISTS) {
   const errors: Record<string, string> = {};
   const required = (key: string, label: string) => { if (!values[key]?.trim()) errors[key] = `${label} is required.`; };
   const choice = (key: string, options: readonly string[], label: string) => { if (!options.includes(values[key])) errors[key] = `Select ${label}.`; };
@@ -370,8 +374,8 @@ export function validateHelpDesk(values: HelpDeskValues, products: string[], fil
     } else if (values.orderType === orderTypes[0] && values.update === updates[2]) {
       // Cancelling: a reason from the list, explained when it's "Other". The
       // whole order unless they pick items (none given: the whole order).
-      choice("cancelReason", cancelReasons, "a reason for cancelling");
-      if (values.cancelReason === "Other") required("details", "Reason for cancelling");
+      choice("cancelReason", lists.cancelReasons, "a reason for cancelling");
+      if (lists.cancelOther && values.cancelReason === lists.cancelOther) required("details", "Reason for cancelling");
       if (values.cancelScope && !(cancelScopes as readonly string[]).includes(values.cancelScope)) errors.cancelScope = "Choose what to cancel.";
       if (values.cancelScope === cancelScopes[1] && !products.length) errors.products = "Select the items to cancel.";
     } else if (values.orderType === orderTypes[0] && values.update === updates[1]) {
@@ -384,7 +388,7 @@ export function validateHelpDesk(values: HelpDeskValues, products: string[], fil
       choice("issue", issues.slice(0, 3), "a product issue"); required("details", "Issue details");
       if (values.resolution) choice("resolution", issueResolutions, "what you'd like us to do");
       if (values.part) choice("part", productParts, "which part has the problem");
-      if (values.purchasedFrom) choice("purchasedFrom", purchasePlaces, "where you bought it");
+      if (values.purchasedFrom) choice("purchasedFrom", lists.purchasePlaces, "where you bought it");
       if (values.purchaseDate && !/^\d{4}-(0[1-9]|1[0-2])$/.test(values.purchaseDate)) errors.purchaseDate = "Enter the month you bought it.";
     } else if (values.orderType === orderTypes[2]) {
       // What arrived: a product picked from the store, or described per product.

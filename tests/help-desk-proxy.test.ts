@@ -78,7 +78,7 @@ describe("Storefront help desk endpoint", () => {
   it("exposes only form choices to logged-out shoppers, never tickets", async () => {
     const data = await (await loader(args("GET"))).json();
     expect(data.topics).toHaveLength(6);
-    expect(Object.keys(data).sort()).toEqual(["addressProvider", "addressSuggestions", "articles", "cancelReasons", "cancelScopes", "collections", "countries", "deliveryIssues", "groups", "home", "issueResolutions", "issues", "liveRates", "orderTypes", "orders", "productParts", "provinces", "purchasePlaces", "shippingCountries", "tickets", "topics", "updates"]);
+    expect(Object.keys(data).sort()).toEqual(["addressProvider", "addressSuggestions", "articles", "cancelOther", "cancelReasons", "cancelScopes", "collections", "countries", "deliveryIssues", "groups", "home", "issueResolutions", "issues", "liveRates", "orderTypes", "orders", "productParts", "provinces", "purchasePlaces", "shippingCountries", "tickets", "topics", "updates"]);
     // Live shipping rates: only whether they're on, never the store's ShipStation details.
     expect(data.liveRates).toBe(false);
     // Orders and tickets are only looked up for a signed-in shopper (logged_in_customer_id).

@@ -4,6 +4,8 @@ import { aiAssistantEnabled, aiDecide, type AiTurn } from "./help-desk-ai.server
 import { correctQuery, searchWords } from "./help-desk-articles";
 import { ASSISTANT_COPY, CHAT_RESETS, readAssistantCopy, withFirstName, type AssistantCopy } from "./help-desk-assistant";
 import { asksHow, stepsText, wantsSteps } from "./help-desk-steps";
+import { formGroups, starterForm, type FormGroup } from "./help-desk-form";
+import { loadCustomerForm } from "./help-desk-form.server";
 import { lookupTracking, type PublicTracking } from "./help-desk-orders.server";
 import { asksOrderChange, canSelfServe, ORDER_ACTIONS_MARK } from "./help-desk-selfserve.server";
 
@@ -228,8 +230,8 @@ async function smartDecide(db: PrismaClient, admin: AdminClient | undefined, sho
     // Only an empty message or asking for a person skips the AI: greetings,
     // small talk and "no, that's not it" it answers in its own words, like a chat.
     if (quick?.kind === "silent" || quick?.kind === "handoff") return quick;
-    const { knowledge, products } = await assistantSources(db, admin, shop, message);
-    const ai = await aiDecide({ message, history, knowledge, products, request });
+    const [{ knowledge, products }, form] = await Promise.all([assistantSources(db, admin, shop, message), loadCustomerForm(db, shop).catch(() => starterForm())]);
+    const ai = await aiDecide({ message, history, knowledge, products, request, groups: form.groups });
     if (ai?.kind === "answer") return { kind: "answer", answer: ai.sources[0], reply: ai.reply };
     if (ai?.kind === "clarify") return { kind: "clarify", reason: "unsure", suggestions: [], reply: ai.reply };
     if (ai?.kind === "human") return { kind: "handoff", reason: "asked" };
@@ -260,10 +262,10 @@ async function keywordDecide(db: PrismaClient, admin: AdminClient | undefined, s
 // it or wants to do it (unless the AI's reply already walks them through it).
 // It starts with the answer itself: the article's question ("Can I cancel my
 // order?") is the customer's to ask, not the assistant's to say.
-function answerBody(answer: Answer, asked: string, reply?: string) {
+function answerBody(answer: Answer, asked: string, reply?: string, groups: FormGroup[] = formGroups) {
   const more = answer.url ? `\n\nMore details: ${answer.url}` : "";
   const walked = Boolean(reply && /(^|\n)\s*1[.)] /.test(reply));
-  const steps = answer.action && wantsSteps(asked) && !walked ? stepsText(answer.action) : "";
+  const steps = answer.action && wantsSteps(asked) && !walked ? stepsText(answer.action, groups) : "";
   return `${reply ?? answer.answer}${more}${steps ? `\n\n${steps}` : ""}`;
 }
 
@@ -278,10 +280,11 @@ function clarifyBody(decision: Extract<Decision, { kind: "clarify" }>, firstName
 
 // The assistant's words, in the store's wording (Settings › Help articles).
 // asked: the customer's message, for the steps when they asked how.
-export function assistantMessage(decision: Decision, firstName = "", copy: AssistantCopy = ASSISTANT_COPY, asked = ""): string {
+// groups: the store's form, so the steps name its options as customers see them.
+export function assistantMessage(decision: Decision, firstName = "", copy: AssistantCopy = ASSISTANT_COPY, asked = "", groups: FormGroup[] = formGroups): string {
   switch (decision.kind) {
     case "answer":
-      return `${answerBody(decision.answer, asked, decision.reply)}${decision.also ? `\n\nIf you meant something else, this might be it: "${decision.also.question}" Just ask.` : ""}\n\n${withFirstName(copy.followUp, firstName)}`;
+      return `${answerBody(decision.answer, asked, decision.reply, groups)}${decision.also ? `\n\nIf you meant something else, this might be it: "${decision.also.question}" Just ask.` : ""}\n\n${withFirstName(copy.followUp, firstName)}`;
     case "clarify":
       return clarifyBody(decision, firstName, copy);
     case "greet":
@@ -405,13 +408,14 @@ export async function assistantTurn(db: PrismaClient, admin: AdminClient | undef
     await say(reply);
     return { decision, reply, notifyTeam: true, handoff: false };
   }
-  let reply = assistantMessage(decision, firstName, copy, text);
+  const { groups } = await loadCustomerForm(db, shop).catch(() => starterForm());
+  let reply = assistantMessage(decision, firstName, copy, text, groups);
   // "What are the steps?" just after an answer: how to do what it said, on the form.
   if (decision.kind === "clarify" && !decision.reply && asksHow(text)) {
     const previous = await lastAnswerWithSteps(db, shop, answered);
     if (previous) {
       decision = { kind: "answer", answer: previous };
-      reply = `${stepsText(previous.action)}\n\n${withFirstName(copy.followUp, firstName)}`;
+      reply = `${stepsText(previous.action, groups)}\n\n${withFirstName(copy.followUp, firstName)}`;
     }
   }
   if (decision.kind === "answer" || decision.kind === "clarify") reply = withActions(reply);
@@ -450,7 +454,7 @@ export async function answerNewRequest(db: PrismaClient, admin: AdminClient | un
   if (settings && !settings.assistantEnabled) return null;
   const decision = await smartDecide(db, admin, shop, text, [], []);
   if (decision.kind !== "answer") return null;
-  const reply = `While our team looks at your request, this might help:\n\n${answerBody(decision.answer, text, decision.reply)}\n\nIf it answers your question, there's nothing else to do. If not, our team will reply here.`;
+  const reply = `While our team looks at your request, this might help:\n\n${answerBody(decision.answer, text, decision.reply, (await loadCustomerForm(db, shop).catch(() => starterForm())).groups)}\n\nIf it answers your question, there's nothing else to do. If not, our team will reply here.`;
   await db.helpDeskMessage.create({ data: { ticketId, kind: "bot", author: ASSISTANT, body: reply, createdAt: now } });
   return reply;
 }

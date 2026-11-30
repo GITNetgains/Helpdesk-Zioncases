@@ -1,9 +1,10 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
-import { ADDRESS_FIELDS, addressFromValues, cancelReasons, cancelScopes, countries, PROVINCES, deliveryIssues, isReturnClaim, issueResolutions, issues,MAX_MESSAGE_LENGTH, purchasePlaces, orderTypes, productParts, topics, updates } from "../services/help-desk";
+import { ADDRESS_FIELDS, addressFromValues, cancelScopes, countries, PROVINCES, deliveryIssues, isReturnClaim, issueResolutions, issues, MAX_MESSAGE_LENGTH, orderTypes, productParts, topics, updates } from "../services/help-desk";
 import { liveStamp, renderLookupPage, renderRequestPage } from "../services/help-desk-request-page";
-import { formGroups } from "../services/help-desk-form";
+import { starterForm } from "../services/help-desk-form";
+import { loadCustomerForm } from "../services/help-desk-form.server";
 import { addCustomerMessage, clearCustomerChat, customerCanReply, MAX_REPLY_IMAGES, readHelpDeskForm, submitTicket } from "../services/help-desk.server";
 import { asksToClearChat, CHAT_RESETS } from "../services/help-desk-assistant";
 import { checkOrderChange, conflictingRequest, customerOrders, issueItems, lookupTracking, productVariants, syncTicketOrder } from "../services/help-desk-orders.server";
@@ -107,7 +108,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
   if (token !== null) return trackingPage(shop, admin, token, {}, params.get("live") === "1");
 
   void markSeen(shop, "formLastSeenAt");
-  const [articles, orders, tickets, shippingSetup, placesKey, liveRates] = await Promise.all([
+  const [articles, orders, tickets, shippingSetup, placesKey, liveRates, form] = await Promise.all([
     // The store's help articles, to browse by collection before searching.
     ensureArticles(db, shop).then(() => listArticles(db, shop)).catch((error) => { console.error(`Help Desk could not load help articles for ${shop}:`, error); return []; }),
     customerOrders(admin, customerId),
@@ -120,10 +121,13 @@ export async function loader({ request }: LoaderFunctionArgs) {
     placesKeyFor(shop),
     // Live ShipStation rates on International Shipping, once the store turns them on.
     liveRatesOn(db, shop).catch(() => false),
+    loadCustomerForm(db, shop).catch((error) => { console.error(`Help Desk could not load the form's wording for ${shop}:`, error); return starterForm(); }),
   ]);
   return json({
     // Rates on Domestic and International Shipping: ShipStation's, or the store's own flat rates.
-    home: shippingSetup?.home || "US", liveRates: liveRates || Boolean(shippingSetup?.zones.length), addressSuggestions: true, addressProvider: placesKey ? "google" : "osm", shippingCountries: SHIPPING_TIMES_COUNTRIES, countries, issues, orderTypes, topics, updates, deliveryIssues, productParts, cancelReasons, cancelScopes, issueResolutions, purchasePlaces, provinces: PROVINCES, groups: formGroups, orders,
+    home: shippingSetup?.home || "US", liveRates: liveRates || Boolean(shippingSetup?.zones.length), addressSuggestions: true, addressProvider: placesKey ? "google" : "osm", shippingCountries: SHIPPING_TIMES_COUNTRIES, countries, issues, orderTypes, topics, updates, deliveryIssues, productParts, cancelScopes, issueResolutions, provinces: PROVINCES,
+    // The store's wording (Settings › Form options): topics, options, reasons and lists.
+    groups: form.groups, cancelReasons: form.cancelReasons, cancelOther: form.cancelOther, purchasePlaces: form.purchasePlaces, orders,
     tickets: tickets && tickets.map(({ accessToken, lastActivityAt, ...ticket }) => ({ ...ticket, updatedAt: lastActivityAt ?? ticket.createdAt, token: accessToken })),
     collections: articleCollections,
     // keywords: so the suggestions shown straight away, before the app's own search answers, find them too.
@@ -603,8 +607,9 @@ async function trackingPage(shop: string, admin: AdminClient | undefined, token:
     console.error(`Help Desk could not load browser notification keys for ${shop}:`, error);
     return "";
   });
+  const form = await loadCustomerForm(db, shop).catch(() => starterForm());
   const html = renderRequestPage(ticket, {
-    imageCounts, requestImages, products, receivedProducts, shipment, canReply: customerCanReply(ticket), maxImages: MAX_REPLY_IMAGES, maxLength: MAX_MESSAGE_LENGTH, state, pushKey,
+    imageCounts, requestImages, products, receivedProducts, shipment, canReply: customerCanReply(ticket), maxImages: MAX_REPLY_IMAGES, maxLength: MAX_MESSAGE_LENGTH, state, pushKey, form,
   });
   // Plain HTML is passed through as it is, skipping Shopify's render of the whole theme.
   return live ? new Response(html, { headers: { ...privateHeaders, "Content-Type": "text/html; charset=utf-8" } }) : liquid(html);

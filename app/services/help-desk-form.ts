@@ -1,5 +1,5 @@
 import { categories } from "./help-desk-taxonomy";
-import { deliveryIssues, issues, orderTypes, productParts, topics, updates } from "./help-desk";
+import { cancelReasons, deliveryIssues, issues, orderTypes, productParts, purchasePlaces, topics, updates } from "./help-desk";
 
 // The storefront form: category, its subcategory, then the fields it needs.
 // Each option carries the ticket's category and sub-category (see
@@ -49,7 +49,11 @@ export type FormOption = {
 // subcategory list when a main topic covers several categories. An option's
 // description shows under the dropdown once it's picked.
 // flat: a hand-picked list, shown without category headings.
-export type FormGroup = { label: string; hint: string; flat?: boolean; options: (FormOption & { section: string; description?: string })[] };
+// key: the group's or option's starting label, which never changes, so an
+// article's button ("Orders › Cancel Order") still finds it after the store
+// renames it in Settings › Form options.
+export type FormGroupOption = FormOption & { key: string; section: string; description?: string };
+export type FormGroup = { key: string; label: string; hint: string; flat?: boolean; options: FormGroupOption[] };
 
 const order = topics[3];
 // The Orders and Shipping & Delivery topics are ticket categories of the same
@@ -290,7 +294,7 @@ const mainTopics: { label: string; hint: string; categories: string[] }[] = [
 // Options listed by hand (Orders, Shipping) aren't offered again under Other Queries.
 const listed = (category: string, subcategory: string) => [...ORDERS_TOPIC, ...SHIPPING_TOPIC, ...PRODUCT_TOPIC, ...RETURNS_TOPIC].some(([, name, sub]) => name === category && sub === subcategory);
 
-export const formGroups: FormGroup[] = [
+const starterGroups: (Omit<FormGroup, "key" | "options"> & { options: Omit<FormGroupOption, "key">[] })[] = [
   {
     label: "Orders", flat: true,
     hint: "Track, cancel or change an order, or report a delivery problem.",
@@ -324,6 +328,8 @@ export const formGroups: FormGroup[] = [
       .map(subcategory => ({ ...flowFor(name, subcategory), label: OPTION_LABELS[subcategory] ?? subcategory, section: name }))),
   })),
 ];
+// The form as the app starts it: each group and option keyed by its starting label.
+export const formGroups: FormGroup[] = starterGroups.map((group) => ({ ...group, key: group.label, options: group.options.map((option) => ({ ...option, key: option.label })) }));
 
 // Every category's subcategories are offered under exactly one main topic,
 // except the staff-only ones, which aren't offered at all.
@@ -333,3 +339,99 @@ for (const category of categories) {
     if (count !== (staffOnly(category.name, subcategory) ? 0 : 1)) throw new Error(`${category.name}: ${subcategory} is offered ${count} times in the storefront form`);
   }
 }
+
+// The form's wording, kept in the database (HelpDeskTaxonomyItem rows of these
+// kinds, see help-desk-form.server.ts), so the store edits it in Settings ›
+// Form options. What each choice does (its flow, the category it files the
+// request under) stays here; the store changes what customers read, which
+// choices are offered and in what order.
+//   formGroup:   a topic: label, description = its hint
+//   formOption:  a topic's option (parent: the topic): label, description, extra = the field's placeholder
+//   formReason:  a return's reason (key: the sub-category it files under): label
+//   formKind:    "What happened?" (key: category|sub-category): label, description = its hint
+//   formDetail:  what's wrong, ticked (parent: the kind): label
+//   formText:    a sentence of the form's (the refund's timing): description
+//   cancelReason, purchasePlace: the store's own lists, which it can add to
+export const FORM_KINDS = ["formGroup", "formOption", "formReason", "formKind", "formDetail", "formText", "cancelReason", "purchasePlace"] as const;
+export type FormKind = (typeof FORM_KINDS)[number];
+export type FormRow = { id?: string; kind: FormKind; key: string; parent: string; label: string; description: string; extra: string; position: number; enabled: boolean; starter?: boolean };
+// Lists the store can add its own entries to (the rest only rename, reorder and turn off).
+export const OPEN_FORM_LISTS: FormKind[] = ["cancelReason", "purchasePlace"];
+// Always offered: the form needs them to work.
+export const FIXED_FORM_KINDS: FormKind[] = ["formKind", "formText"];
+export const REFUND_TEXT = "refundDisclaimer";
+// The cancel reason that asks the customer to explain.
+export const CANCEL_OTHER = "Other";
+
+const pairKey = (entry: { category: string; subcategory: string }) => `${entry.category}|${entry.subcategory}`;
+const ALL_KINDS = [...DAMAGE_KINDS, ...WRONG_KINDS, ...QUALITY_KINDS];
+
+export function starterFormRows(): FormRow[] {
+  const rows: FormRow[] = [];
+  const add = (kind: FormKind, key: string, parent: string, label: string, position: number, description = "", extra = "") =>
+    rows.push({ kind, key, parent, label, description, extra, position, enabled: true, starter: true });
+  formGroups.forEach((group, index) => {
+    add("formGroup", group.key, "", group.label, index, group.hint);
+    group.options.forEach((option, at) => add("formOption", option.key, group.key, option.label, at, option.description ?? "", option.placeholder ?? ""));
+  });
+  RETURN_REASONS.forEach((reason, index) => add("formReason", reason.subcategory, "", reason.label, index));
+  ALL_KINDS.forEach((kind, index) => {
+    add("formKind", pairKey(kind), "", kind.label, index, kind.hint);
+    kind.details?.forEach((detail, at) => add("formDetail", pairKey(detail), pairKey(kind), detail.label, at));
+  });
+  add("formText", REFUND_TEXT, "", "Refund timing", 0, REFUND_DISCLAIMER);
+  cancelReasons.forEach((reason, index) => add("cancelReason", reason, "", reason, index));
+  purchasePlaces.forEach((place, index) => add("purchasePlace", place, "", place, index));
+  return rows;
+}
+
+// What the storefront form offers, in the store's words. A row that's missing
+// (not saved yet) leaves the app's own wording.
+export type CustomerForm = { groups: FormGroup[]; cancelReasons: string[]; cancelOther: string; purchasePlaces: string[]; refundDisclaimer: string };
+export function customerForm(rows: FormRow[]): CustomerForm {
+  const byKey = new Map(rows.map((row) => [`${row.kind}|${row.parent}|${row.key}`, row]));
+  const row = (kind: FormKind, parent: string, key: string) => byKey.get(`${kind}|${parent}|${key}`);
+  // The ones turned on, in the store's order.
+  const offered = <T>(items: readonly T[], find: (item: T) => FormRow | undefined) => items
+    .map((item, index) => ({ item, saved: find(item), index }))
+    .filter(({ saved }) => saved?.enabled !== false)
+    .sort((a, b) => (a.saved?.position ?? a.index) - (b.saved?.position ?? b.index))
+    .map(({ item }) => item);
+  const refundDisclaimer = row("formText", "", REFUND_TEXT)?.description || REFUND_DISCLAIMER;
+  const groups = offered(formGroups, (group) => row("formGroup", "", group.key)).map((group) => {
+    const saved = row("formGroup", "", group.key);
+    const options = offered(group.options, (option) => row("formOption", group.key, option.key)).map((option) => {
+      const text = row("formOption", group.key, option.key);
+      return {
+        ...option, label: text?.label || option.label,
+        ...(option.description !== undefined || text?.description ? { description: text ? text.description : option.description } : {}),
+        ...(option.placeholder !== undefined || text?.extra ? { placeholder: text ? text.extra : option.placeholder } : {}),
+        ...(option.reasons ? { reasons: offered(option.reasons, (reason) => row("formReason", "", reason.subcategory))
+          .map((reason) => ({ ...reason, label: row("formReason", "", reason.subcategory)?.label || reason.label })) } : {}),
+        ...(option.kinds ? { kinds: option.kinds.map((kind) => {
+          const kindText = row("formKind", "", pairKey(kind));
+          return { ...kind, label: kindText?.label || kind.label, hint: kindText?.description || kind.hint,
+            ...(kind.details ? { details: offered(kind.details, (detail) => row("formDetail", pairKey(kind), pairKey(detail)))
+              .map((detail) => ({ ...detail, label: row("formDetail", pairKey(kind), pairKey(detail))?.label || detail.label })) } : {}) };
+        }) } : {}),
+        ...(option.disclaimer ? { disclaimer: refundDisclaimer } : {}),
+      };
+    });
+    return { ...group, label: saved?.label || group.label, hint: saved ? saved.description : group.hint, options };
+  }).filter((group) => group.options.length);
+  // The store's own lists: what's saved, in its order (the app's list until then).
+  const list = (kind: FormKind, starter: readonly string[]) => {
+    const saved = rows.filter((entry) => entry.kind === kind);
+    return saved.length ? saved.filter((entry) => entry.enabled).sort((a, b) => a.position - b.position).map((entry) => entry.label) : [...starter];
+  };
+  const other = row("cancelReason", "", CANCEL_OTHER);
+  return {
+    groups, refundDisclaimer,
+    cancelReasons: list("cancelReason", cancelReasons),
+    cancelOther: other ? (other.enabled ? other.label : "") : CANCEL_OTHER,
+    purchasePlaces: list("purchasePlace", purchasePlaces),
+  };
+}
+
+// The app's own wording, before anything is saved.
+export const starterForm = () => customerForm([]);

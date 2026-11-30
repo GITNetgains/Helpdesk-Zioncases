@@ -11,6 +11,8 @@ import { starterTaxonomy, type Taxonomy, type TaxonomyItem, type TaxonomyKind } 
 export const MAX_TAXONOMY_LABEL = 60;
 export const MAX_TAXONOMY_DESCRIPTION = 300;
 const MAX_ITEMS = 400;
+// The table also holds the storefront form's wording (help-desk-form.server.ts), under its own kinds.
+const TAXONOMY_KINDS: TaxonomyKind[] = ["category", "subcategory", "rootCause", "resolution"];
 
 type Row = { id: string; kind: string; key: string; parent: string; label: string; description: string; team: string; position: number; enabled: boolean; starter: boolean };
 
@@ -29,7 +31,7 @@ const rowKey = (row: { kind: string; parent: string; key: string }) => `${row.ki
 
 // Saves what's missing of the starting list. Never changes what's there, so the team's edits stay.
 export async function ensureTaxonomy(db: PrismaClient, shop: string) {
-  const have = new Set((await db.helpDeskTaxonomyItem.findMany({ where: { shop }, select: { kind: true, parent: true, key: true } })).map(rowKey));
+  const have = new Set((await db.helpDeskTaxonomyItem.findMany({ where: { shop, kind: { in: TAXONOMY_KINDS } }, select: { kind: true, parent: true, key: true } })).map(rowKey));
   const missing = starterRows().filter((row) => !have.has(rowKey(row)));
   if (!missing.length) return;
   // One at a time, so two screens opening together can't both add the same item.
@@ -43,7 +45,7 @@ const item = (row: Row): TaxonomyItem => ({ id: row.id, key: row.key, label: row
 // The store's list, in order.
 export async function loadTaxonomy(db: PrismaClient, shop: string): Promise<Taxonomy> {
   await ensureTaxonomy(db, shop);
-  const rows = await db.helpDeskTaxonomyItem.findMany({ where: { shop }, orderBy: [{ position: "asc" }, { createdAt: "asc" }] });
+  const rows = await db.helpDeskTaxonomyItem.findMany({ where: { shop, kind: { in: TAXONOMY_KINDS } }, orderBy: [{ position: "asc" }, { createdAt: "asc" }] });
   const of = (kind: TaxonomyKind) => rows.filter((row) => row.kind === kind);
   return {
     categories: of("category").map((row) => ({ ...item(row), description: row.description, subcategories: of("subcategory").filter((sub) => sub.parent === row.key).map(item) })),
@@ -57,7 +59,7 @@ const clean = (value: string, max: number) => value.replace(/\s+/g, " ").trim().
 
 // Renames an item, rewrites its description or team, or turns it on or off.
 export async function updateTaxonomyItem(db: PrismaClient, shop: string, id: string, input: { label?: string; description?: string; team?: string; enabled?: boolean }): Promise<TaxonomyResult> {
-  const row = await db.helpDeskTaxonomyItem.findFirst({ where: { id, shop } });
+  const row = await db.helpDeskTaxonomyItem.findFirst({ where: { id, shop, kind: { in: TAXONOMY_KINDS } } });
   if (!row) return { errors: { form: "This item no longer exists. Reload the page." } };
   const label = input.label === undefined ? row.label : clean(input.label, MAX_TAXONOMY_LABEL);
   if (!label) return { errors: { label: "Enter a name." } };
@@ -89,7 +91,7 @@ export async function addTaxonomyItem(db: PrismaClient, shop: string, input: { k
   if (kind === "subcategory" && !(await db.helpDeskTaxonomyItem.findFirst({ where: { shop, kind: "category", key: parent }, select: { id: true } }))) {
     return { errors: { form: "That category no longer exists. Reload the page." } };
   }
-  if (await db.helpDeskTaxonomyItem.count({ where: { shop } }) >= MAX_ITEMS) return { errors: { form: `You can have up to ${MAX_ITEMS} items.` } };
+  if (await db.helpDeskTaxonomyItem.count({ where: { shop, kind: { in: kinds } } }) >= MAX_ITEMS) return { errors: { form: `You can have up to ${MAX_ITEMS} items.` } };
   // The name is the key: unique among its kind (and category), including names it had before.
   const taken = await db.helpDeskTaxonomyItem.findFirst({ where: { shop, kind, parent, OR: [{ key: label }, { label }] }, select: { id: true } });
   if (taken) return { errors: { label: "There's already one with this name." } };
@@ -101,7 +103,7 @@ export async function addTaxonomyItem(db: PrismaClient, shop: string, input: { k
 // Deletes one the team added and no ticket uses. The starting list's items are
 // only turned off, so every ticket and report keeps its meaning.
 export async function deleteTaxonomyItem(db: PrismaClient, shop: string, id: string): Promise<TaxonomyResult> {
-  const row = await db.helpDeskTaxonomyItem.findFirst({ where: { id, shop } });
+  const row = await db.helpDeskTaxonomyItem.findFirst({ where: { id, shop, kind: { in: TAXONOMY_KINDS } } });
   if (!row) return { errors: {} };
   if (row.starter) return { errors: { form: "Items from the starting list can be turned off, not deleted." } };
   const field = { category: "category", subcategory: "subcategory", rootCause: "rootCause", resolution: "resolutionType" }[row.kind as TaxonomyKind];
@@ -116,7 +118,7 @@ export async function deleteTaxonomyItem(db: PrismaClient, shop: string, id: str
 
 // Moves an item one place up or down its list.
 export async function moveTaxonomyItem(db: PrismaClient, shop: string, id: string, direction: "up" | "down"): Promise<TaxonomyResult> {
-  const row = await db.helpDeskTaxonomyItem.findFirst({ where: { id, shop } });
+  const row = await db.helpDeskTaxonomyItem.findFirst({ where: { id, shop, kind: { in: TAXONOMY_KINDS } } });
   if (!row) return { errors: {} };
   const siblings = await db.helpDeskTaxonomyItem.findMany({ where: { shop, kind: row.kind, parent: row.parent }, orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { id: true } });
   const from = siblings.findIndex((entry) => entry.id === row.id);

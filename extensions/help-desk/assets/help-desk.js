@@ -325,11 +325,15 @@
     }
     const { topics, issues, countries } = config;
     const cancelReasons = Array.isArray(config.cancelReasons) ? config.cancelReasons : [];
+    // The reason that asks the customer to explain (the store may have renamed it).
+    const cancelOther = typeof config.cancelOther === 'string' ? config.cancelOther : 'Other';
     const cancelScopes = Array.isArray(config.cancelScopes) ? config.cancelScopes : ['Whole order', 'Selected items'];
     // "How can we help you?" groups, each with its "What's going on?" options
     // (app/services/help-desk-form.ts). An option carries the ticket's category,
     // sub-category and the form values it implies, and names the fields to show.
     const groups = config.groups;
+    // A topic's or option's key: its starting name, which stays when the store renames it.
+    const topicKey = entry => entry.key || entry.label;
     const trackingLink = token => `${endpoint.pathname}?ticket=${encodeURIComponent(token)}`;
     let requestKey = '';
     // Signed-in customers: the block renders their contact details and recent orders.
@@ -694,12 +698,13 @@
       group.addEventListener('change', () => card.setAttribute('aria-pressed', String(group.value === String(index))));
     });
     // An answer's button: "Topic › Option" opens that request, "Topic" its options.
+    // The action names the topic and option by key, which stays when the store renames them.
     function startRequest(action) {
       const [topicLabel, optionLabel] = String(action).split(' › ');
-      const at = groups.findIndex(entry => entry.label === topicLabel);
+      const at = groups.findIndex(entry => topicKey(entry) === topicLabel);
       if (at < 0) return;
       if (group.value !== String(at)) { group.value = String(at); group.onchange(); } else go(1);
-      const index = optionLabel ? groups[at].options.findIndex(entry => entry.label === optionLabel) : -1;
+      const index = optionLabel ? groups[at].options.findIndex(entry => topicKey(entry) === optionLabel) : -1;
       const option = optionFields.querySelector('select');
       if (index >= 0 && option && option.value !== String(index)) { option.value = String(index); option.onchange(); }
       else if (index >= 0) go(detailsStep);
@@ -873,7 +878,7 @@
     // Only what suits the chosen order's stage (all of it for an order that isn't listed).
     const topicsNow = () => orderTopics.map(topic => ({ ...topic, offered: topic.offered.filter(({ option }) => offeredFor(orderStage, option)) }))
       .filter(topic => topic.offered.length);
-    const topicName = topic => topic.entry.label === 'Other Queries' ? 'Other order questions' : topic.entry.label;
+    const topicName = topic => topicKey(topic.entry) === 'Other Queries' && topic.entry.label === 'Other Queries' ? 'Other order questions' : topic.entry.label;
     const category = field(needWrap, 'startCategory', 'Category', {
       choices: orderTopics.map(topic => [String(topic.groupIndex), topicName(topic)]),
       placeholder: 'Select a category', optional: true,
@@ -987,8 +992,10 @@
     const quickButton = (label, onclick) => { const button = node('button', label, { type: 'button', class: 'help-desk-quick-button' }); button.onclick = onclick; quick.append(button); return button; };
     quickButton('International Shipping', () => openOption(findOption(entry => entry.flow === 'international' && entry.subcategory === 'International Shipping')));
     // Dealers and affiliates: their topic's options (pricing, applications, payouts...).
+    // Found by key: the store may have renamed them (Settings › Form options).
     for (const topic of ['Wholesale Queries', 'Affiliate Queries']) {
-      if (groups.some(entry => entry.label === topic)) quickButton(topic, () => { message('', false, false); startRequest(topic); });
+      const entry = groups.find(item => topicKey(item) === topic);
+      if (entry) quickButton(entry.label, () => { message('', false, false); startRequest(topic); });
     }
     // Product questions: fit, sizes, setting up and care.
     const productWrap = node('div', '', { 'data-fields': '', class: 'help-desk-start-need', hidden: '' });
@@ -2018,7 +2025,7 @@
           more.append(extra);
           // "Other" needs a few words; any other reason can add a note.
           const details = () => {
-            const other = reason.value === 'Other';
+            const other = Boolean(cancelOther) && reason.value === cancelOther;
             const value = extra.querySelector('textarea')?.value || '';
             extra.replaceChildren();
             field(extra, 'details', other ? 'Tell Us Why' : 'Additional Details (optional)', { multiline: true, optional: !other, placeholder: other ? 'Please tell us why you\'d like to cancel.' : option.placeholder || '' }).value = value;
