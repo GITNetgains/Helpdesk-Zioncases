@@ -27,8 +27,11 @@ vi.mock("../app/services/image-scan/detector.server", async (original) => ({
 }));
 
 import db from "../app/db.server";
-import { adminContext, helpDeskAction, loadSettings } from "../app/services/help-desk-admin.server";
+import { adminContext, ensureAssistantCopy, helpDeskAction, loadSettings } from "../app/services/help-desk-admin.server";
 import { ASSISTANT_COPY, readAssistantCopy } from "../app/services/help-desk-assistant";
+import { causeTeam, starterTaxonomy, subcategoryKeys, taxonomyLabel, taxonomyOptions } from "../app/services/help-desk-taxonomy";
+import { ensureTaxonomy, loadTaxonomy } from "../app/services/help-desk-taxonomy.server";
+import { updateTickets } from "../app/services/help-desk.server";
 import { readShippingSettings } from "../app/services/help-desk-shipping";
 
 async function act(fields: Record<string, string>) {
@@ -67,11 +70,16 @@ describe("Help Desk settings", () => {
     expect(await act({ intent: "test-email", to: "team@zion.test" })).toMatchObject({ status: 400, errors: { form: expect.stringContaining("not set up") } });
   });
 
-  it("Chat assistant: on or off, and only the wording that differs from the default is stored", async () => {
+  it("Chat assistant: on or off, and every message's wording is stored in the database", async () => {
     expect(await act({ intent: "assistant-settings", enabled: "false", ...ASSISTANT_COPY, greeting: "Hey {first_name}, welcome!" })).toMatchObject({ errors: {}, status: 200 });
     const saved = await settings();
     expect(saved.assistantEnabled).toBe(false);
-    expect(JSON.parse(saved.assistantCopy)).toEqual({ greeting: "Hey {first_name}, welcome!" });
+    expect(JSON.parse(saved.assistantCopy)).toEqual({ ...ASSISTANT_COPY, greeting: "Hey {first_name}, welcome!" });
+    // A store that never saved them, or saved only some: the rest are written to the database.
+    await db.helpDeskSettings.update({ where: { shop }, data: { assistantCopy: JSON.stringify({ greeting: "Hey!" }) } });
+    await ensureAssistantCopy(db, shop, JSON.stringify({ greeting: "Hey!" }));
+    expect(JSON.parse((await settings()).assistantCopy)).toEqual({ ...ASSISTANT_COPY, greeting: "Hey!" });
+    await act({ intent: "assistant-settings", enabled: "false", ...ASSISTANT_COPY, greeting: "Hey {first_name}, welcome!" });
     // Every message, the new ones included, reads back with defaults filled in.
     expect(readAssistantCopy(saved.assistantCopy)).toMatchObject({ greeting: "Hey {first_name}, welcome!", handoffAsked: ASSISTANT_COPY.handoffAsked, personHint: ASSISTANT_COPY.personHint });
     expect(await act({ intent: "assistant-settings", enabled: "true", greeting: "x".repeat(601) })).toMatchObject({ status: 400, errors: { greeting: expect.any(String) } });
@@ -166,5 +174,65 @@ describe("Help Desk settings", () => {
     expect(await act({ intent: "staff-visibility", id: member.id, hidden: "true" })).toMatchObject({ errors: {} });
     expect((await db.helpDeskStaff.findUniqueOrThrow({ where: { id: member.id } })).hidden).toBe(true);
     expect(await act({ intent: "staff-visibility", id: "someone-else", hidden: "true" })).toMatchObject({ status: 400 });
+  });
+
+  it("Categories: the store's list is saved in the database, and can be renamed, added to, reordered and turned off", async () => {
+    const taxonomy = await loadTaxonomy(db, shop);
+    // Seeded from the starting list, in its order, once.
+    expect(taxonomy.categories.map((category) => category.key)).toEqual(starterTaxonomy.categories.map((category) => category.key));
+    expect(taxonomy.rootCauses.length).toBe(starterTaxonomy.rootCauses.length);
+    await ensureTaxonomy(db, shop);
+    expect(await db.helpDeskTaxonomyItem.count({ where: { shop, kind: "category" } })).toBe(starterTaxonomy.categories.length);
+
+    // Renamed: the key (what tickets store) stays.
+    const damage = taxonomy.categories.find((category) => category.key === "Product Damage")!;
+    expect(await act({ intent: "taxonomy-update", id: damage.id, label: "Broken on arrival", description: "Arrived broken." })).toMatchObject({ errors: {}, status: 200 });
+    let fresh = await loadTaxonomy(db, shop);
+    expect(fresh.categories[0]).toMatchObject({ key: "Product Damage", label: "Broken on arrival", description: "Arrived broken." });
+    expect(taxonomyLabel(fresh, "category", "Product Damage")).toBe("Broken on arrival");
+    // A name taken by another category, or blank, is refused.
+    expect(await act({ intent: "taxonomy-update", id: damage.id, label: "Shipping Damage" })).toMatchObject({ status: 400, errors: { label: expect.any(String) } });
+    expect(await act({ intent: "taxonomy-update", id: damage.id, label: "  " })).toMatchObject({ status: 400 });
+
+    // Added: a sub-category, a root cause (with its team) and a resolution.
+    expect(await act({ intent: "taxonomy-add", kind: "subcategory", parent: "Product Damage", label: "Broken zipper" })).toMatchObject({ errors: {} });
+    expect(await act({ intent: "taxonomy-add", kind: "rootCause", label: "Courier dropped it" })).toMatchObject({ status: 400, errors: { team: expect.any(String) } });
+    expect(await act({ intent: "taxonomy-add", kind: "rootCause", label: "Courier dropped it", team: "Shipping & carriers" })).toMatchObject({ errors: {} });
+    expect(await act({ intent: "taxonomy-add", kind: "resolution", label: "Sent a free sling bag" })).toMatchObject({ errors: {} });
+    expect(await act({ intent: "taxonomy-add", kind: "resolution", label: "Refund" })).toMatchObject({ status: 400 });
+    fresh = await loadTaxonomy(db, shop);
+    expect(subcategoryKeys(fresh, "Product Damage")).toContain("Broken zipper");
+    expect(causeTeam(fresh, "Courier dropped it")).toBe("Shipping & carriers");
+
+    // Tickets take the store's own items, and refuse what isn't on its list.
+    const ticket = await db.helpDeskTicket.create({ data: { shop, number: 9001, name: "Sandy", email: "sandy@example.com", topic: "Order Inquiry", details: "{}", accessToken: "a".repeat(48), requestKey: "taxonomy-test", products: "[]" } as never });
+    expect(await updateTickets(db, shop, [ticket.id], { category: "Product Damage", subcategory: "Broken zipper", rootCause: "Courier dropped it", resolutionType: "Sent a free sling bag" })).toBe(1);
+    expect(await updateTickets(db, shop, [ticket.id], { rootCause: "Made up" })).toBe(-1);
+    const events = await db.helpDeskMessage.findMany({ where: { ticketId: ticket.id, kind: "event" } });
+    // On the timeline by the name the team gave it.
+    expect(events.map((event) => event.body)).toContain("Category set to Broken on arrival");
+
+    // Reordered.
+    const resolutions = (await loadTaxonomy(db, shop)).resolutions;
+    await act({ intent: "taxonomy-move", id: resolutions[1].id, direction: "up" });
+    expect((await loadTaxonomy(db, shop)).resolutions[0].key).toBe(resolutions[1].key);
+
+    // Turned off: no longer offered, but known (a ticket that has it keeps it).
+    const zipper = (await loadTaxonomy(db, shop)).categories[0].subcategories.find((sub) => sub.key === "Broken zipper")!;
+    await act({ intent: "taxonomy-update", id: zipper.id, enabled: "false" });
+    fresh = await loadTaxonomy(db, shop);
+    expect(subcategoryKeys(fresh, "Product Damage")).not.toContain("Broken zipper");
+    expect(subcategoryKeys(fresh, "Product Damage", true)).toContain("Broken zipper");
+    expect(taxonomyOptions(fresh.categories[0].subcategories, "Broken zipper").at(-1)).toEqual({ value: "Broken zipper", label: "Broken zipper (turned off)" });
+
+    // Deleting: never a starting item, nor one a ticket uses; the team's unused ones go.
+    expect(await act({ intent: "taxonomy-delete", id: damage.id })).toMatchObject({ status: 400 });
+    expect(await act({ intent: "taxonomy-delete", id: zipper.id })).toMatchObject({ status: 400, errors: { form: expect.stringContaining("1 ticket uses it") } });
+    await db.helpDeskTicket.delete({ where: { id: ticket.id } });
+    expect(await act({ intent: "taxonomy-delete", id: zipper.id })).toMatchObject({ errors: {} });
+    expect(subcategoryKeys(await loadTaxonomy(db, shop), "Product Damage", true)).not.toContain("Broken zipper");
+    // Every admin screen gets the store's list.
+    const context = { admin: undefined, shop, settings: await settings(), staff: [], base: { configured: false, team: [], me: null, taxonomy: await loadTaxonomy(db, shop) } };
+    expect(context.base.taxonomy.categories[0].label).toBe("Broken on arrival");
   });
 });

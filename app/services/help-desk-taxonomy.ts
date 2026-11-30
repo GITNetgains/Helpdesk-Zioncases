@@ -306,3 +306,47 @@ export function groupMacros<T extends Categorised>(macros: T[], ticket: Categori
 
 // "Missing Parts › Risers missing", "Missing Parts" or "General".
 export const macroScope = (macro: Categorised) => !macro.category ? "General" : macro.subcategory ? `${macro.category} › ${macro.subcategory}` : macro.category;
+
+// ---- The store's own classification (Settings › Categories) ----
+// Each store keeps its list in the database (help-desk-taxonomy.server.ts),
+// seeded from the lists above. A ticket stores each item's key, which never
+// changes; the team sees and can rename its label, turn it off, and add
+// their own. These helpers work on that list in the admin and on the server.
+export type TaxonomyItem = { id: string; key: string; label: string; enabled: boolean; starter: boolean };
+export type TaxonomyCategory = TaxonomyItem & { description: string; subcategories: TaxonomyItem[] };
+export type TaxonomyCause = TaxonomyItem & { team: string };
+export type Taxonomy = { categories: TaxonomyCategory[]; rootCauses: TaxonomyCause[]; resolutions: TaxonomyItem[] };
+export type TaxonomyKind = "category" | "subcategory" | "rootCause" | "resolution";
+
+const starterItem = (key: string): TaxonomyItem => ({ id: "", key, label: key, enabled: true, starter: true });
+// The app's starting list, as a store's list before it's saved in the database.
+export const starterTaxonomy: Taxonomy = {
+  categories: categories.map((category) => ({ ...starterItem(category.name), description: category.description, subcategories: category.subcategories.map(starterItem) })),
+  rootCauses: rootCauses.map((cause) => ({ ...starterItem(cause), team: rootCauseTeams[cause] })),
+  resolutions: resolutionTypes.map(starterItem),
+};
+
+const keysOf = (items: TaxonomyItem[], all: boolean) => items.filter((item) => all || item.enabled).map((item) => item.key);
+const findCategory = (taxonomy: Taxonomy, key: string) => taxonomy.categories.find((category) => category.key === key);
+// Keys to choose from: the ones turned on (all: every key, for checking a value).
+export const categoryKeys = (taxonomy: Taxonomy, all = false) => keysOf(taxonomy.categories, all);
+export const subcategoryKeys = (taxonomy: Taxonomy, category: string, all = false) => keysOf(findCategory(taxonomy, category)?.subcategories ?? [], all);
+export const rootCauseKeys = (taxonomy: Taxonomy, all = false) => keysOf(taxonomy.rootCauses, all);
+export const resolutionKeys = (taxonomy: Taxonomy, all = false) => keysOf(taxonomy.resolutions, all);
+export const categoryDescription = (taxonomy: Taxonomy, category: string) => findCategory(taxonomy, category)?.description ?? "";
+export const causeTeam = (taxonomy: Taxonomy, cause: string) => taxonomy.rootCauses.find((item) => item.key === cause)?.team ?? "";
+
+// What the team sees for a stored key (the key itself when it's not in the list any more).
+export function taxonomyLabel(taxonomy: Taxonomy, kind: TaxonomyKind, key: string, category = "") {
+  if (!key) return "";
+  const items: TaxonomyItem[] = kind === "category" ? taxonomy.categories : kind === "subcategory" ? findCategory(taxonomy, category)?.subcategories
+    ?? taxonomy.categories.flatMap((entry) => entry.subcategories) : kind === "rootCause" ? taxonomy.rootCauses : taxonomy.resolutions;
+  return items.find((item) => item.key === key)?.label ?? key;
+}
+
+// A picker's options: what's turned on, plus the current value if it was turned off since.
+export function taxonomyOptions(items: TaxonomyItem[], current = "") {
+  const shown = items.filter((item) => item.enabled || item.key === current);
+  return shown.map((item) => ({ value: item.key, label: item.enabled ? item.label : `${item.label} (turned off)` }));
+}
+export const subcategoryItems = (taxonomy: Taxonomy, category: string) => findCategory(taxonomy, category)?.subcategories ?? [];

@@ -4,9 +4,12 @@
 
 export const ASSISTANT_COPY = {
   greeting: "Hi {first_name}! I'm the assistant. Ask me about your order, shipping, returns or our products and I'll answer straight away. If you'd rather talk to a person, just say so.",
-  followUp: "Did that answer your question? If not, reply \"talk to a person\" and someone from our team will take over.",
+  followUp: "Did that answer your question? If not, tell me what's still wrong, or reply \"talk to a person\" to reach our team.",
   thanks: "You're welcome! If there's anything else, just ask here.",
+  askBeforeHandoff: "Sure {first_name}, I can get our team for you. Before I do, what's your question? Tell me in a sentence or two, and I may be able to sort it out for you right now, without the wait.",
+  askBeforeHandoffAgain: "I'd really like to help you straight away {first_name}. What is it about? For example your order, a damaged or missing item, a return, shipping, or one of our products. If you'd still rather talk to a person, just say so once more and I'll connect you.",
   handoffAsked: "Of course. I've let our team know you'd like to talk to a person. Someone will reply here as soon as they can, and we'll email you when they do.",
+  handoffUnanswered: "Thanks {first_name}. I can't answer that one myself, so I've passed your chat to our team. Someone will reply here as soon as they can, and we'll email you when they do.",
   notSure: "I'm not sure I've understood that yet. Could you tell me a little more, like what happened and which product or order it's about?",
   notHelped: "Sorry that didn't help. What's still not right? Tell me a bit more and I'll find the right answer.",
   photosReceived: "Thanks {first_name}, we've got them. They're added to your request for our team to look at.",
@@ -22,6 +25,7 @@ export const ASSISTANT_COPY = {
   filler: "I'm here {first_name}! What can I help you with? You can ask about your order, shipping, returns, a damaged or missing item, or any of our products.",
   chatCleared: "Done {first_name}, I've cleared the chat. Your request is still saved with our team. What can I help you with?",
   orderInProcess: "Thanks {first_name}! Your request is submitted and in process. We'll let you know here as soon as there's any update on it. Thanks for your patience.",
+  orderActions: "Good news {first_name}: your order hasn't left our warehouse yet, so you can change it yourself right here, no waiting:",
 };
 export type AssistantCopy = typeof ASSISTANT_COPY;
 export type AssistantCopyKey = keyof AssistantCopy;
@@ -31,7 +35,10 @@ export const ASSISTANT_COPY_FIELDS: { key: AssistantCopyKey; label: string; deta
   { key: "greeting", label: "When the customer says hello", details: "{first_name} is replaced with the customer's first name." },
   { key: "followUp", label: "Under every answer", details: "Tell customers how to reach a person if the answer isn't enough." },
   { key: "thanks", label: "When the customer says thanks", details: "" },
-  { key: "handoffAsked", label: "When the customer asks for a person", details: "Your team is emailed and the request is flagged Waiting for a person. From then on, and once anyone from your team replies, the assistant stays out of the chat." },
+  { key: "askBeforeHandoff", label: "When the customer first asks for a person", details: "Before passing the chat on, the assistant asks what the question is, so it can try to answer it straight away." },
+  { key: "askBeforeHandoffAgain", label: "When the customer asks for a person a second time", details: "It asks once more. The third time, or when it can't answer their question, the chat goes to your team." },
+  { key: "handoffAsked", label: "When the chat goes to your team", details: "After the customer has asked for a person three times. Your team is emailed and the request is flagged Waiting for a person. From then on, and once anyone from your team replies, the assistant stays out of the chat." },
+  { key: "handoffUnanswered", label: "When the chat goes to your team because it can't answer", details: "The customer asked for a person, told the assistant their question, and it couldn't answer it." },
   { key: "notSure", label: "When the assistant isn't sure what they mean", details: "It only answers when it's sure. Otherwise it asks this, and lists the closest answers." },
   { key: "notHelped", label: "When an answer didn't help", details: "It asks what's still wrong instead of passing the chat on." },
   { key: "photosReceived", label: "When the customer sends photos or a video", details: "" },
@@ -45,6 +52,7 @@ export const ASSISTANT_COPY_FIELDS: { key: AssistantCopyKey; label: string; deta
   { key: "upset", label: "When the customer is upset", details: "\"Worst service\", \"this is ridiculous\", \"bakwas\". It apologises, then asks what happened." },
   { key: "filler", label: "When the customer hasn't asked anything yet", details: "\"Hmm\", \"lol\", \"?\", \"haan\"." },
   { key: "orderInProcess", label: "On an order request, when the assistant can't answer", details: "Asked where their order is, the assistant shows its live status from Shopify instead." },
+  { key: "orderActions", label: "When the customer can change their order in the chat", details: "Shown above the buttons to change the address, cancel, or change items, while the order is still at the warehouse." },
   { key: "chatCleared", label: "When the customer clears the chat", details: "\"Clear chat\", \"start over\". Only their view is cleared: your team still sees the whole conversation." },
 ];
 export const MAX_ASSISTANT_COPY = 600;
@@ -52,6 +60,11 @@ export const MAX_ASSISTANT_COPY = 600;
 // The note left on a request where the customer cleared their chat: the page
 // and the assistant start from there (help-desk.server.ts, clearCustomerChat).
 export const CHAT_CLEARED = "Customer cleared their chat.";
+// The note left when a request is resolved: the customer's chat starts afresh
+// from there too, while the team keeps the whole conversation (help-desk.server.ts).
+export const CHAT_ARCHIVED = "Request resolved: chat cleared for the customer. The full conversation is kept here for the team.";
+// Both notes, for what the request page and the assistant read.
+export const CHAT_RESETS = [CHAT_CLEARED, CHAT_ARCHIVED];
 
 // The customer asking to clear the chat: the whole message is the request
 // ("clear chat", "start over", "chat clear karo"), not a question that uses the word.

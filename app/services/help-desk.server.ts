@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { categoryNames, classifyTicket, classifyWithChoice, resolutionTypes, rootCauses, subcategoriesOf } from "./help-desk-taxonomy";
-import { asksToClearChat, CHAT_CLEARED, readAssistantCopy, withFirstName } from "./help-desk-assistant";
+import { categoryKeys, classifyTicket, classifyWithChoice, resolutionKeys, rootCauseKeys, subcategoryKeys, taxonomyLabel } from "./help-desk-taxonomy";
+import { loadTaxonomy } from "./help-desk-taxonomy.server";
+import { asksToClearChat, CHAT_ARCHIVED, CHAT_CLEARED, readAssistantCopy, withFirstName } from "./help-desk-assistant";
 import { ADDRESS_FIELDS, cancelScopes, CHAT_TOPIC, editActions, deliveryIssues, imagesRequired, shippingMethods, isLostClaim, isMissingClaim, isReturnClaim, isWarrantyClaim, lostPreferences, returnResolutions, ticketStatuses, countries, MAX_IMAGES, MAX_IMAGE_BYTES, MAX_MESSAGE_LENGTH, MAX_VIDEO_BYTES, VIDEO_FORMATS_LABEL, looksLikeVideo, videoFormat, issueResolutions, orderTypes, priorities, productParts, topics, updates, validateHelpDesk, type HelpDeskValues } from "./help-desk";
 
 const fields = ["name", "email", "phone", "topic", "country", "address", "otherDetails", "existing", "registeredEmail", "query", "orderNumber", "orderType", "update", "cancelReason", "cancelScope", ...ADDRESS_FIELDS, "delivery", "issue", "part", "returnCondition", "lostPreference", "shippingMethod", "addedProducts", "chargesAccepted", "details", "orderDetails", "productDetails", "resolution", "replacement", "purchasedFrom", "purchaseDate", "orderDate", "orderNote"];
@@ -304,7 +305,7 @@ const CLASSIFICATION = [["category", "Category"], ["subcategory", "Sub-category"
 // category was renamed or removed from the taxonomy, a batch at a time.
 export async function classifyUnsorted(db: PrismaClient, shop: string, limit = 200) {
   const tickets = await db.helpDeskTicket.findMany({
-    where: { shop, OR: [{ category: "" }, { category: { notIn: categoryNames } }] }, select: { id: true, topic: true, details: true }, take: limit,
+    where: { shop, OR: [{ category: "" }, { category: { notIn: categoryKeys(await loadTaxonomy(db, shop), true) } }] }, select: { id: true, topic: true, details: true }, take: limit,
   });
   for (const ticket of tickets) {
     let details: Record<string, string> = {};
@@ -322,14 +323,16 @@ export async function updateTickets(db: PrismaClient, shop: string, ids: string[
   if (changes.status !== undefined && !ticketStatuses.includes(changes.status as typeof ticketStatuses[number])) return -1;
   if (changes.priority !== undefined && !priorities.includes(changes.priority as typeof priorities[number])) return -1;
   if (changes.assignee !== undefined && changes.assignee.length > 80) return -1;
-  // Empty clears a classification field.
-  if (changes.category && !categoryNames.includes(changes.category)) return -1;
-  if (changes.rootCause && !(rootCauses as string[]).includes(changes.rootCause)) return -1;
-  if (changes.resolutionType && !(resolutionTypes as readonly string[]).includes(changes.resolutionType)) return -1;
+  // Empty clears a classification field. Values are checked against the store's own list (Settings › Categories).
+  const classifying = [changes.category, changes.subcategory, changes.rootCause, changes.resolutionType].some((value) => value !== undefined);
+  const taxonomy = classifying ? await loadTaxonomy(db, shop) : null;
+  if (changes.category && !categoryKeys(taxonomy!, true).includes(changes.category)) return -1;
+  if (changes.rootCause && !rootCauseKeys(taxonomy!, true).includes(changes.rootCause)) return -1;
+  if (changes.resolutionType && !resolutionKeys(taxonomy!, true).includes(changes.resolutionType)) return -1;
   if (changes.allowPhotos !== undefined && !["true", "false"].includes(changes.allowPhotos)) return -1;
   if (changes.allowVideos !== undefined && !["true", "false"].includes(changes.allowVideos)) return -1;
   const tickets = await db.helpDeskTicket.findMany({ where: { shop, id: { in: ids.slice(0, 100) } } });
-  if (changes.subcategory && tickets.some((ticket) => !subcategoriesOf(changes.category ?? ticket.category).includes(changes.subcategory!))) return -1;
+  if (changes.subcategory && tickets.some((ticket) => !subcategoryKeys(taxonomy!, changes.category ?? ticket.category, true).includes(changes.subcategory!))) return -1;
   for (const ticket of tickets) {
     const data: Prisma.HelpDeskTicketUpdateInput = {};
     const events: string[] = [];
@@ -360,21 +363,33 @@ export async function updateTickets(db: PrismaClient, shop: string, ids: string[
     }
     // A new category drops a sub-category that doesn't belong to it.
     const category = changes.category ?? ticket.category;
-    const subcategory = changes.subcategory ?? (changes.category !== undefined && !subcategoriesOf(category).includes(ticket.subcategory) ? "" : undefined);
+    const subcategory = changes.subcategory ?? (changes.category !== undefined && !subcategoryKeys(taxonomy!, category, true).includes(ticket.subcategory) ? "" : undefined);
     const classification = { ...changes, subcategory };
     for (const [key, label] of CLASSIFICATION) {
       const value = classification[key];
       if (value === undefined || value === ticket[key]) continue;
       data[key] = value;
-      events.push(value ? `${label} set to ${value}` : `${label} cleared`);
+      // On the timeline as the team names it.
+      const shown = taxonomyLabel(taxonomy!, key === "resolutionType" ? "resolution" : key, value, category);
+      events.push(value ? `${label} set to ${shown}` : `${label} cleared`);
     }
     if (!events.length) continue;
     await db.helpDeskTicket.update({
       where: { id: ticket.id },
       data: { ...data, messages: { create: events.map(body => ({ kind: "event", author, body })) } },
     });
+    if (data.status === "Resolved") await archiveCustomerChat(db, ticket.id);
   }
   return tickets.length;
+}
+
+// Resolved: the customer's chat is cleared on their request page, and the
+// team keeps the whole conversation (with a note where it was cleared). A
+// reply sent with "Send and resolve" a moment ago stays, so the customer
+// still reads the team's last words.
+async function archiveCustomerChat(db: PrismaClient, ticketId: string, now = new Date()) {
+  const last = await db.helpDeskMessage.findFirst({ where: { ticketId, kind: "reply", createdAt: { gte: new Date(now.getTime() - 10_000) } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+  await db.helpDeskMessage.create({ data: { ticketId, kind: "event", author: "Help Desk", body: CHAT_ARCHIVED, createdAt: last ? new Date(last.createdAt.getTime() - 1) : now } });
 }
 
 export async function updateTicketStatus(db: PrismaClient, shop: string, id: string, status: string) {

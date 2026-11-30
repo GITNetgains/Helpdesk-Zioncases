@@ -173,8 +173,11 @@ describe("Live request page", () => {
     expect(await response.json()).toEqual({ stamp: "Waiting on customer:2:m2:0:", typing: null });
     const query = mocks.db.helpDeskTicket.findFirst.mock.calls[0][0];
     expect(query.where).toEqual({ shop: "verified.myshopify.com", accessToken: token });
-    // The customer's own messages and replies, and where they cleared the chat (so an open page clears too); never internal notes.
-    expect(query.select.messages.where).toEqual({ OR: [{ kind: { in: ["customer", "reply", "bot"] } }, { kind: "event", body: "Customer cleared their chat." }] });
+    // The customer's own messages and replies, and where the chat was cleared (by them, or when the request was resolved),
+    // so an open page clears too; never internal notes.
+    expect(query.select.messages.where).toEqual({ OR: [{ kind: { in: ["customer", "reply", "bot"] } }, { kind: "event", body: { in: [
+      "Customer cleared their chat.", "Request resolved: chat cleared for the customer. The full conversation is kept here for the team.",
+    ] } }] });
   });
   it("rejects malformed tokens and unknown tickets", async () => {
     expect((await get("ticket=not-a-token&pulse=1")).status).toBe(404);

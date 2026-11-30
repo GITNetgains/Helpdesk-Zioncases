@@ -124,7 +124,8 @@ export function TrendChart({ dashboard }: { dashboard: Dashboard }) {
 // Ranked horizontal bars for one measure; values written beside each bar.
 // share adds each row's percentage of the whole list, e.g. "12 · 30%".
 export function BarList({ items, empty, color = SERIES.created, onSelect, share = false, limit = 6 }: {
-  items: { label: string; value: number }[]; empty: string; color?: string; onSelect?: (label: string) => void; share?: boolean; limit?: number;
+  // key: what onSelect gets, when it isn't the label (a category's stored key, shown by its name).
+  items: { label: string; value: number; key?: string }[]; empty: string; color?: string; onSelect?: (key: string) => void; share?: boolean; limit?: number;
 }) {
   if (!items.length) return <s-text color="subdued">{empty}</s-text>;
   const max = Math.max(...items.map((item) => item.value));
@@ -140,7 +141,7 @@ export function BarList({ items, empty, color = SERIES.created, onSelect, share 
           <div style={{ width: `${Math.max(2, (item.value / max) * 100)}%`, height: "100%", borderRadius: 4, background: color }} />
         </div>
       </div>;
-      return onSelect ? <s-clickable key={item.label} onClick={() => onSelect(item.label)} accessibilityLabel={`${item.label}: ${item.value}`}>{row}</s-clickable> : <div key={item.label}>{row}</div>;
+      return onSelect ? <s-clickable key={item.label} onClick={() => onSelect(item.key ?? item.label)} accessibilityLabel={`${item.label}: ${item.value}`}>{row}</s-clickable> : <div key={item.label}>{row}</div>;
     })}
   </div>;
 }

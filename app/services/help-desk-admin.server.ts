@@ -5,7 +5,8 @@ import { authenticate } from "../shopify.server";
 import db from "../db.server";
 import { countryName, defaultMacros, suggestTags, MAX_MESSAGE_LENGTH, priorities, ticketStatuses } from "./help-desk";
 import { addStaffMessage, classifyUnsorted, deleteTickets, readHelpDeskForm, startModification, submitTicket, updateTickets } from "./help-desk.server";
-import { categoryNames, defectTypes, isDefectType, rootCauses, subcategoriesOf } from "./help-desk-taxonomy";
+import { categoryKeys, defectTypes, isDefectType, rootCauseKeys, subcategoryKeys } from "./help-desk-taxonomy";
+import { addTaxonomyItem, deleteTaxonomyItem, loadTaxonomy, moveTaxonomyItem, updateTaxonomyItem } from "./help-desk-taxonomy.server";
 import { cachedProducts, emailConfigured, loadShop, sendTestEmail, trackingUrl } from "./help-desk-email.server";
 import { ordersByEmail, syncTicketOrder } from "./help-desk-orders.server";
 import { cancelOrderInShopify, confirmItemsCancelled, decideCancellation, refundMethods, type RefundMethod } from "./help-desk-cancel.server";
@@ -66,7 +67,9 @@ export async function adminContext(request: Request) {
   const me = await recordStaff(db, shop, session.onlineAccessInfo?.associated_user);
   const staff = await listStaff(db, shop);
   const team = assignableTeam(staff, teamList(settings.team));
-  return { admin, shop, settings, staff, redirect, base: { configured: emailConfigured(), team, me } };
+  // The store's ticket classification (Settings › Categories), for every screen's pickers, filters and labels.
+  const taxonomy = await loadTaxonomy(db, shop);
+  return { admin, shop, settings, staff, redirect, base: { configured: emailConfigured(), team, me, taxonomy } };
 }
 type Context = Awaited<ReturnType<typeof adminContext>>;
 
@@ -77,6 +80,17 @@ function setupStatus(settings: Context["settings"]) {
     formLastSeenAt: settings.formLastSeenAt, signature: Boolean(settings.signature), aiEnabled: settings.aiDetectionEnabled,
     detectorConnected: settings.aiDetectionProvider === "truthscan" ? Boolean(settings.truthscanKey) : Boolean(settings.sightengineUser && settings.sightengineSecret),
   };
+}
+
+// The assistant's messages live in the database, each store's own: the first
+// time, and whenever a new message is added to the app, the starting wording
+// is saved there. From then on only the database's wording is used.
+export async function ensureAssistantCopy(client: typeof db, shop: string, saved: string) {
+  let stored: Record<string, unknown> = {};
+  try { stored = JSON.parse(saved || "{}") ?? {}; } catch { stored = {}; }
+  const full = readAssistantCopy(saved);
+  if ((Object.keys(full) as AssistantCopyKey[]).every((key) => typeof stored[key] === "string" && String(stored[key]).trim())) return;
+  await client.helpDeskSettings.upsert({ where: { shop }, update: { assistantCopy: JSON.stringify(full) }, create: { shop, assistantCopy: JSON.stringify(full) } });
 }
 
 export async function loadSettings({ admin, shop, settings, staff, base }: Context) {
@@ -97,6 +111,7 @@ export async function loadSettings({ admin, shop, settings, staff, base }: Conte
     ensureArticles(db, shop).then(() => listArticles(db, shop)),
     unansweredSearches(db, shop),
     shopifySourcesStatus(db, admin, shop),
+    ensureAssistantCopy(db, shop, settings.assistantCopy),
   ]);
   return data({
     articles: articles.map(({ id, question, answer, keywords, collection, action, helpful, notHelpful, updatedAt }) => ({ id, question, answer, keywords, collection, action, helpful, notHelpful, updatedAt })),
@@ -207,9 +222,10 @@ export async function loadInbox({ shop, settings, base }: Context, url: URL) {
     : legacyStatus === "Resolved" ? "resolved" : legacyStatus === "Waiting on customer" ? "waiting" : "open";
   const topic = pick(url.searchParams.get("topic"), TOPICS);
   const priority = pick(url.searchParams.get("priority"), priorities);
-  const category = pick(url.searchParams.get("category"), categoryNames);
-  const subcategory = category ? pick(url.searchParams.get("subcategory"), subcategoriesOf(category)) : "";
-  const rootCause = pick(url.searchParams.get("rootCause"), rootCauses);
+  const { taxonomy } = base;
+  const category = pick(url.searchParams.get("category"), categoryKeys(taxonomy, true));
+  const subcategory = category ? pick(url.searchParams.get("subcategory"), subcategoryKeys(taxonomy, category, true)) : "";
+  const rootCause = pick(url.searchParams.get("rootCause"), rootCauseKeys(taxonomy, true));
   // Damaged at delivery, a manufacturing defect, or both (ticked in the filters).
   const defects = [...new Set((url.searchParams.get("defect") || "").split(",").filter(isDefectType))];
   const assignee = (url.searchParams.get("assignee") || "").slice(0, 80);
@@ -570,8 +586,9 @@ export const helpDeskAction = async ({ request }: ActionFunctionArgs) => {
         if (!title || title.length > 80) errors.title = "Enter a name of up to 80 characters.";
         if (!body || body.length > MAX_MESSAGE_LENGTH) errors.body = "Enter the reply text.";
         // Empty category: a general reply for any ticket; empty sub-category: the whole category.
-        const category = categoryNames.includes(text("category")) ? text("category") : "";
-        const subcategory = subcategoriesOf(category).includes(text("subcategory")) ? text("subcategory") : "";
+        const taxonomy = await loadTaxonomy(db, shop);
+        const category = categoryKeys(taxonomy, true).includes(text("category")) ? text("category") : "";
+        const subcategory = subcategoryKeys(taxonomy, category, true).includes(text("subcategory")) ? text("subcategory") : "";
         if (Object.keys(errors).length) return data<ActionResult>({ errors }, { status: 400 });
         if (text("id")) {
           const { count } = await db.helpDeskMacro.updateMany({ where: { id: text("id"), shop }, data: { title, body, category, subcategory } });
@@ -609,13 +626,34 @@ export const helpDeskAction = async ({ request }: ActionFunctionArgs) => {
       }
       // A deleted starter article is remembered, so it isn't added back.
       // The request page's chat assistant: on or off, and its wording (blank: the default).
+      // Settings › Categories: the store's own classification.
+      case "taxonomy-update": {
+        const result = await updateTaxonomyItem(db, shop, text("id"), {
+          ...(form.has("label") ? { label: text("label") } : {}), ...(form.has("description") ? { description: text("description") } : {}),
+          ...(form.has("team") ? { team: text("team") } : {}), ...(form.has("enabled") ? { enabled: text("enabled") === "true" } : {}),
+        });
+        return data<ActionResult>(result, { status: Object.keys(result.errors).length ? 400 : 200 });
+      }
+      case "taxonomy-add": {
+        const result = await addTaxonomyItem(db, shop, { kind: text("kind"), parent: text("parent"), label: text("label"), description: text("description"), team: text("team") });
+        return data<ActionResult>(result, { status: Object.keys(result.errors).length ? 400 : 200 });
+      }
+      case "taxonomy-delete": {
+        const result = await deleteTaxonomyItem(db, shop, text("id"));
+        return data<ActionResult>(result, { status: Object.keys(result.errors).length ? 400 : 200 });
+      }
+      case "taxonomy-move": {
+        const result = await moveTaxonomyItem(db, shop, text("id"), text("direction") === "up" ? "up" : "down");
+        return data<ActionResult>(result, { status: Object.keys(result.errors).length ? 400 : 200 });
+      }
       case "assistant-settings": {
         const copy: Partial<Record<AssistantCopyKey, string>> = {};
         for (const key of Object.keys(ASSISTANT_COPY) as AssistantCopyKey[]) {
           // Forms send line breaks as \r\n: the default's \n is still the default.
           const value = text(key).replace(/\r\n?/g, "\n").trim();
           if (value.length > MAX_ASSISTANT_COPY) return fail(`Use no more than ${MAX_ASSISTANT_COPY} characters.`, 400, key);
-          if (value && value !== ASSISTANT_COPY[key]) copy[key] = value;
+          // Every message is kept in the database; a blank one goes back to the starting wording.
+          copy[key] = value || ASSISTANT_COPY[key];
         }
         await db.helpDeskSettings.upsert({
           where: { shop }, update: { assistantEnabled: text("enabled") === "true", assistantCopy: JSON.stringify(copy) },

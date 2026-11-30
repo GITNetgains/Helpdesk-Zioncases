@@ -394,3 +394,31 @@ model HelpDeskStaff {
   @@unique([shop, userId])
   @@index([shop])
 }
+
+// The store's ticket classification, editable in Settings › Categories:
+// categories and their sub-categories, root causes (with the team that can
+// fix each) and resolutions. key is what tickets store and never changes;
+// label is what the team sees and can rename. Seeded from the app's starting
+// list (help-desk-taxonomy.ts) the first time a store opens the Help Desk.
+model HelpDeskTaxonomyItem {
+  id          String   @id @default(cuid())
+  shop        String
+  // category | subcategory | rootCause | resolution
+  kind        String
+  key         String
+  // A sub-category's category key; empty for the rest.
+  parent      String   @default("")
+  label       String
+  description String   @default("")
+  // A root cause's team.
+  team        String   @default("")
+  position    Int      @default(0)
+  enabled     Boolean  @default(true)
+  // From the app's starting list (kept, only turned off); else added by the team.
+  starter     Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([shop, kind, parent, key])
+  @@index([shop])
+}

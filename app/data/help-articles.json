@@ -9,7 +9,7 @@
   {
     "collection": "Orders & Delivery",
     "question": "My tracking says delivered, but I don't have my package",
-    "keywords": "delivered but not received, says delivered, marked delivered, shows delivered, delivered and it didn't, never got, didn't receive, missing package, ups, usps, fedex, dhl, carrier, stolen, package stolen, porch pirate, someone took my package, delivered but missing, delivered but not here, says that they were delivered, says it was delivered, tracking says delivered, have not gotten my items, haven't gotten my items, not gotten, delivered none, marked as delivered, none delivered, none of it arrived",
+    "keywords": "delivered but not received, says delivered, marked delivered, shows delivered, delivered and it didn't, never got, didn't receive, missing package, ups, usps, fedex, dhl, carrier, stolen, package stolen, porch pirate, someone took my package, delivered but missing, delivered but not here, says that they were delivered, says it was delivered, tracking says delivered, have not gotten my items, haven't gotten my items, not gotten, delivered none, marked as delivered, none delivered, none of it arrived, proof of delivery, delivery photo, photo shows packages, not my package in the photo, says delivered but, delivered yesterday but",
     "action": "Other Queries › Delivered but Not Received",
     "answer": "Sorry it hasn't turned up. Before anything else:\n\n- Check around your door, mailbox, garage and with neighbours or your building's front desk.\n- Carriers sometimes mark a package as delivered a little before it actually arrives, so it's worth checking again later today.\n- Make sure the address on your order confirmation is right.\n\nStill nothing? Let us know below with your order number. We'll look into it with the carrier and keep you updated on your request page."
   },
@@ -30,7 +30,7 @@
   {
     "collection": "Orders & Delivery",
     "question": "Can I cancel my order?",
-    "keywords": "cancel, cancellation, i want to cancel, cancel it, stop the order, don't want it, ordered by mistake, delayed cancel, refund before shipping, changed my mind, change my mind, no longer want it, don't want it anymore, don't need it anymore, cancel my purchase, cancel karna hai, ordered by accident, by accident, accidentally ordered, don't want the order, don't want my order, do not want it, need to cancel, want to cancel my order, please cancel, order cancel karo, cancel kar do, cancel kardo, order nahi chahiye, cancel my order, cancel order, cancel my order please, cancel my order pls, please cancel my order",
+    "keywords": "cancel, cancellation, i want to cancel, cancel it, stop the order, don't want it, ordered by mistake, delayed cancel, refund before shipping, changed my mind, change my mind, no longer want it, don't want it anymore, don't need it anymore, cancel my purchase, cancel karna hai, ordered by accident, by accident, accidentally ordered, don't want the order, don't want my order, do not want it, need to cancel, want to cancel my order, please cancel, order cancel karo, cancel kar do, cancel kardo, order nahi chahiye, cancel my order, cancel order, cancel my order please, cancel my order pls, please cancel my order, double ordered, ordered twice, duplicate order, accidentally hit place order, placed the order by mistake, cancel and reorder, cancel so i can reorder, want to reorder, cancel one of the orders, double bought, bought twice, no longer need it, cancel this order, cancel and refund",
     "action": "Orders › Cancel Order",
     "answer": "Yes, as long as it hasn't shipped yet. Choose Cancel Order below: we check that the order can still be stopped, then you can cancel the whole order or just some items.\n\nOur team reviews every cancellation and confirms it on your request page and by email. The refund goes back to your original payment method; if you don't see it after 5-7 business days, check with your bank, then let us know.\n\nOnce your order has left our warehouse, it can't be modified or cancelled. If you no longer need it, you can raise a return request 6 days after delivery. International orders are final sale."
   },
@@ -44,28 +44,28 @@
   {
     "collection": "Orders & Delivery",
     "question": "Can I change an item, colour or quantity on my order?",
-    "keywords": "edit order, change order, wrong colour ordered, change variant, change size, add item, add free gift, add free pouch, add an item after ordering, remove item, fix before shipping, instead of, modify order, modify my order, add something, add to my order, add to order, add another, add one more, before it ships, before it ship, add to my order before, fix it before shipping, can you fix it, i needed the, ordered the incorrect, re-order, reorder the correct",
+    "keywords": "edit order, change order, wrong colour ordered, change variant, change size, add item, add free gift, add free pouch, add an item after ordering, remove item, fix before shipping, instead of, modify order, modify my order, add something, add to my order, add to order, add another, add one more, before it ships, before it ship, add to my order before, fix it before shipping, can you fix it, i needed the, ordered the incorrect, re-order, reorder the correct, too late to change, change colors, change the color, change the colour, too late to add, add to this order, swap the colour, different color instead, instead of the black, send me the blue, change my order before it ships, color i ordered, colour i ordered, to black instead, still in time to switch, still in time, too late to switch, switch the",
     "action": "Orders › Edit Existing Order",
     "answer": "Yes, before it ships. Choose Edit Existing Order below and tell us what you'd like to add, remove or change, such as an item, quantity, colour or size. If you're asking to add a promotional gift, our team will check whether your order qualifies and whether it can still be added.\n\nWe check with our warehouse that it hasn't been packed yet. If the change costs more or less, you'll see the difference before you send the request. Once your order has left our warehouse, it can't be modified or cancelled. If you no longer need it, you can raise a return request 6 days after delivery."
   },
   {
     "collection": "Orders & Delivery",
     "question": "Can I change my shipping address?",
-    "keywords": "address change, wrong address, update address, new address, moved, ship to a different address, i moved, entered wrong address, put the wrong address, wrong address on my order, fix my address, fix the address, address galat, galat address, address galat hai, address galat daal diya, address badalna hai, address change karo, naya address",
+    "keywords": "address change, wrong address, update address, new address, moved, ship to a different address, i moved, entered wrong address, put the wrong address, wrong address on my order, fix my address, fix the address, address galat, galat address, address galat hai, address galat daal diya, address badalna hai, address change karo, naya address, address is incorrect, shipping address is incorrect, fix the shipping address, fix the mailing address, change the shipping address, change my shipping address, autofilled my address, mixed up shipping and billing, shipping and billing address, forgot to change my shipping address, ship to my new address, update my shipping address, autofilled, address incorrectly, street address incorrectly",
     "action": "Orders › Modify Address",
     "answer": "Please tell us straight away. Choose Modify Address below and enter the new address: we check the order can still be changed before you send it.\n\nWe can't guarantee a change once the order is being processed or has shipped, and once a shipping label has been created the address can no longer be changed on our side. Double-check your address at checkout to avoid this."
   },
   {
     "collection": "Orders & Delivery",
     "question": "My package is lost or the tracking hasn't moved",
-    "keywords": "lost package, tracking not moving, stuck, cancelled tracking, tracking says cancelled, never arrived, package lost, armorship, package protection, stolen, theft, investigation, not updating, tracking hasn't changed, hasn't changed, no movement",
+    "keywords": "lost package, tracking not moving, stuck, never arrived, package lost, armorship, package protection, stolen, theft, investigation, not updating, tracking hasn't changed, hasn't changed, no movement",
     "action": "Orders › Lost Package",
     "answer": "Sorry about this. Tracking can take 24-48 hours to start updating after your shipping email, so give it a day if your order only just shipped, and check Track Order for the latest.\n\nIf the tracking shows your order as delivered but it never reached you, choose Lost Package below with your order number. We check the latest tracking and open an investigation with the carrier for you, and you can tell us whether you'd prefer the products sent again or a refund. Our team confirms what we can do once the investigation is done, and keeps you updated on your request page.\n\nAdded ARMORSHIP® package protection at checkout? It covers eligible loss, theft and damage in transit: tell us and we'll help with the claim."
   },
   {
     "collection": "Orders & Delivery",
     "question": "My order is delayed",
-    "keywords": "delay, delayed, late, taking too long, pre-order, preorder, back order, estimated arrival, still waiting, months, it's been weeks, been 2 weeks, taking forever, so long, why so late, behind schedule, been waiting, waiting weeks, waiting for my order, still waiting for my order, estimated time, estimated delivery, different times, delivery estimate, set to arrive, bahut late, late ho gaya, der ho gayi, itna time kyun, kab tak aayega",
+    "keywords": "delay, delayed, late, taking too long, pre-order, preorder, back order, estimated arrival, still waiting, months, it's been weeks, been 2 weeks, taking forever, so long, why so late, behind schedule, been waiting, waiting weeks, waiting for my order, still waiting for my order, estimated time, estimated delivery, different times, delivery estimate, set to arrive, bahut late, late ho gaya, der ho gayi, itna time kyun, kab tak aayega, month wait, months wait, ordered in july, still no shipping, past the expected date, expected date, pending orders",
     "action": "Other Queries › Shipment Delayed",
     "answer": "Orders usually take 2-3 business days to process (Monday to Friday, not holidays). During product launches, sales and holidays it can take longer, and carriers' delivery estimates aren't guaranteed: weather and carrier delays can add a few days.\n\nPre-order and back-ordered items ship as soon as they're in stock, and we email you the tracking when they do. You can check your order's status any time with Track Order. If the wait no longer works for you and your order hasn't shipped, you can ask to cancel it."
   },
@@ -84,9 +84,16 @@
     "answer": "Let us know below with your order number and the address it should have gone to. We'll take it up with the carrier and keep you updated on your request page."
   },
   {
+    "collection": "Orders & Delivery",
+    "question": "My tracking says the shipment was cancelled",
+    "keywords": "tracking says cancelled, tracking says canceled, cancelled tracking, canceled tracking, shipment cancelled, shipment canceled, shipment was cancelled, label voided, label cancelled, ups says cancelled, ups cancelled, usps cancelled, shows cancelled, says it was canceled, says cancelled, order shows cancelled, tracking cancelled, is my order cancelled, was my order cancelled, did you cancel my order, glitch, message from ups, ups message, shipment was canceled",
+    "action": "Orders › Track Order",
+    "answer": "Don't worry: when the carrier's tracking says the shipment was cancelled, it usually means the shipping label was replaced, for example when an order is re-packed or split into more than one package. Your order goes out on a new label with new tracking.\n\nYour order itself is only cancelled if we've emailed you to confirm it, and the refund goes back to your original payment method. Not sure? Choose Track Order below with your order number, and we'll show you where it stands."
+  },
+  {
     "collection": "Shipping",
     "question": "How long does shipping take, and what does it cost?",
-    "keywords": "shipping time, delivery time, how much is shipping, shipping price, cost to ship, how long, how many days, shipping cost, when will it arrive, arrive before, processing time, lead time, free shipping, $125, 125, how long to ship, shipping rates, shipping fee, delivery cost, which carrier, what carrier, carrier do you use, ship with, shipping, transit time, time in transit, days in transit",
+    "keywords": "shipping time, delivery time, how much is shipping, shipping price, cost to ship, how long, how many days, shipping cost, when will it arrive, arrive before, processing time, lead time, free shipping, $125, 125, how long to ship, shipping rates, shipping fee, delivery cost, which carrier, what carrier, carrier do you use, ship with, shipping, transit time, time in transit, days in transit, how much would shipping cost, how much would shipping be, shipping quote, custom shipping, quote for shipping",
     "action": "Shipping › Domestic Shipping",
     "answer": "Orders usually take 2-3 business days to process, then they're in transit with the carrier. Shipping is free on orders of $125 or more within the continental U.S.; below that, the cost depends on your address and the shipping method, and you'll see it at checkout.\n\nChoose Domestic Shipping below and pick your products and address: you'll see each shipping option with its price and the date it should arrive if you order today."
   },
@@ -100,7 +107,7 @@
   {
     "collection": "Shipping",
     "question": "Do you ship internationally?",
-    "keywords": "international, outside the us, overseas, worldwide, uk, canada, australia, europe, spain, france, singapore, ship to my country, ship outside, outside usa, outside the usa, outside america, españa, jaen, paris, germany, italy, united kingdom, england, japan, mexico, new zealand, ship to uk, do you ship to, u ship to, deliver to uk, ship to canada, ship to australia",
+    "keywords": "international, outside the us, overseas, worldwide, uk, canada, australia, europe, spain, france, singapore, ship to my country, ship outside, outside usa, outside the usa, outside america, españa, jaen, paris, germany, italy, united kingdom, england, japan, mexico, new zealand, ship to uk, do you ship to, u ship to, deliver to uk, ship to canada, ship to australia, ireland, dubai, uae, quote for international shipping, international shipping quote, shipping to the uk, how much to ship to, ship to ireland, deliver to ireland",
     "action": "Shipping › International Shipping",
     "answer": "Yes, to select countries. Choose International Shipping below, pick the products you want and enter your address. Our team sends you a quote with the shipping method, delivery date, shipping cost and any taxes, and you decide from there. You can also email help@zioncases.com for a quote.\n\nGood to know before you order:\n\n- Customs duties, import taxes, VAT and brokerage fees are paid by you, the customer.\n- International orders are final sale, including the product and shipping costs.\n- We can't refund international orders lost or damaged in transit or sent to a wrong address, but we'll work with the carrier on a claim for you."
   },
@@ -121,14 +128,14 @@
   {
     "collection": "Returns & Exchanges",
     "question": "What is your return policy?",
-    "keywords": "return, returns, return policy, send back, how long to return, return window, refund, money back, unused, still in the box, 6 months, six months, proof of purchase, receipt, final sale, partial refund, how to return, how do i return, how can i return, return my case, return a product, return an item, start a return, send it back, returning, changed my mind, days to return, how many days to return, return period, wapas karna hai, return kaise kare, used item, return a used item, return request, request a return, already opened, opened it, if i opened it, open box, return the item, make a return, new in the box, still new, return or exchange, return the case, return the bag, return karna hai, wapas bhejna hai, return kaise karu, return kaise karein",
+    "keywords": "return, returns, return policy, send back, how long to return, return window, refund, money back, unused, still in the box, 6 months, six months, proof of purchase, receipt, final sale, partial refund, how to return, how do i return, how can i return, return my case, return a product, return an item, start a return, send it back, returning, changed my mind, days to return, how many days to return, return period, wapas karna hai, return kaise kare, used item, return a used item, return request, request a return, already opened, opened it, if i opened it, open box, return the item, make a return, new in the box, still new, return or exchange, return the case, return the bag, return karna hai, wapas bhejna hai, return kaise karu, return kaise karein, return authorization, initiate a return, return one of them, return it unopened, unopened, still unopened, haven't used it, return the display case, how long do i have to return, return sling bag, return the sling bag",
     "action": "Returns, Exchanges & Refunds",
     "answer": "We accept returns and exchanges within 6 months of purchase, as long as it's unused, in the condition you received it and in its original packaging, with your receipt or proof of purchase.\n\nChoose Return & Exchange Request or Return & Refund Request below, and tell us why you're returning it. Please don't send anything back before our team has approved the return: once it's approved, we send you the instructions. Your refund will be initiated within 5-10 business days after your return is approved. It goes back to your original payment method.\n\nGood to know:\n\n- Returns open once your order is delivered.\n- Exchanges are subject to shipping charges.\n- Items that show signs of use, are damaged or are missing parts may only get a partial refund.\n- International orders are final sale.\n- Arrived damaged, defective or wrong? Tell us within 7 days of delivery instead, with photos: choose Damaged or Defective or Received the Wrong Item."
   },
   {
     "collection": "Returns & Exchanges",
     "question": "I ordered the wrong model or colour. Can I exchange it?",
-    "keywords": "exchange, exchange process after shipping, swap after arrival, swap, wrong model, horizontal instead of vertical, vertical instead of horizontal, wrong colour ordered, wrong size, different colour, ordered wrong, upgrade, exchange for a bigger one, exchange for a smaller one, exchange item, exchange it for, exchange karna hai, badalna hai, change karke do, dusra chahiye, exchange kar do",
+    "keywords": "exchange, exchange process after shipping, swap after arrival, swap, wrong model, horizontal instead of vertical, vertical instead of horizontal, wrong colour ordered, wrong size, different colour, ordered wrong, upgrade, exchange for a bigger one, exchange for a smaller one, exchange item, exchange it for, exchange karna hai, badalna hai, change karke do, dusra chahiye, exchange kar do, swap them, swap them out, need vertical ones, need horizontal ones, goofed, ordered horizontal, ordered vertical",
     "action": "Returns, Exchanges & Refunds › Return & Exchange Request",
     "answer": "Yes. If it's unused and in its original packaging, you can exchange it for the same item in another model or colour, or upgrade, within 6 months of purchase. Exchanges are subject to shipping charges.\n\nChoose Return & Exchange Request below, pick why you're returning it, and tell us which one you'd like instead. Not shipped yet? Change the order before it ships with Edit Existing Order."
   },
@@ -163,7 +170,7 @@
   {
     "collection": "Damaged, Missing or Wrong Items",
     "question": "My item arrived damaged or broken",
-    "keywords": "damaged, broken, cracked, crack, arrived cracked, came cracked, arrived broken, came broken, chipped, chip, dent, dented, snapped, gouge, bent, broken handle, broken lid, cracked lid, broken wheel, wheel snapped, foam peeling, foam shedding, foam shavings, rattling, noisy when opening, corner, arrived damaged, damaged in shipping, 7 days, seven days, photos, video, packaging damaged, packaging photos, defective, defect, faulty, smashed, crushed, shattered, destroyed, came smashed, shattered acrylic, cracked acrylic, broken acrylic, handle broken, crushed box, box was crushed, box crushed, box damaged, chipping, chip on, chip in, hole, one was damaged, was damaged, hinges broke, damaged lid, toota hua, toota hua aaya, toot gaya, tut gaya, tuta hua, toota, damage aaya, damage hua, crack aaya, phata hua, kharab aaya, broken aaya",
+    "keywords": "damaged, broken, cracked, crack, arrived cracked, came cracked, arrived broken, came broken, chipped, chip, dent, dented, snapped, gouge, bent, broken handle, broken lid, cracked lid, broken wheel, wheel snapped, foam peeling, foam shedding, foam shavings, rattling, noisy when opening, corner, arrived damaged, damaged in shipping, 7 days, seven days, photos, video, packaging damaged, packaging photos, defective, defect, faulty, smashed, crushed, shattered, destroyed, came smashed, shattered acrylic, cracked acrylic, broken acrylic, handle broken, crushed box, box was crushed, box crushed, box damaged, chipping, chip on, chip in, hole, one was damaged, was damaged, hinges broke, damaged lid, toota hua, toota hua aaya, toot gaya, tut gaya, tuta hua, toota, damage aaya, damage hua, crack aaya, phata hua, kharab aaya, broken aaya, dent on, corners are smashed, corners smashed, less than perfect condition, had a chip, chip on the corner, case came in damaged, came in damaged, arrived with a crack, big crack, dented from shipping, scratched up and dented, scratched from shipping",
     "action": "Product Issues › Damaged or Defective",
     "answer": "Sorry it arrived like that. Please tell us within 7 days of delivery: choose Damaged or Defective below, pick the item from your order and add clear photos of the damage and its packaging. If the problem is easier to show in motion, include a short video too.\n\nOur team reviews the details and confirms the available resolution."
   },
@@ -177,14 +184,14 @@
   {
     "collection": "Damaged, Missing or Wrong Items",
     "question": "Something is missing from my order",
-    "keywords": "missing, not in the box, didn't come with, without risers, no risers, lids missing, inserts missing, foam missing, labels missing, only received one, missing accessory, card holder, magnetic card holder, sling bag, labels, missing item, missing items, item missing, missing parts, missing pieces, box was empty, empty box, nothing in the box, not included, wasn't included, weren't included, item nahi aaya, saman kam aaya, kuch missing hai, missing hai, risers nahi aaye, box mein nahi tha, ek item kam",
+    "keywords": "missing, not in the box, didn't come with, without risers, no risers, lids missing, inserts missing, foam missing, labels missing, only received one, missing accessory, card holder, magnetic card holder, sling bag, labels, missing item, missing items, item missing, missing parts, missing pieces, box was empty, empty box, nothing in the box, not included, wasn't included, weren't included, item nahi aaya, saman kam aaya, kuch missing hai, missing hai, risers nahi aaye, box mein nahi tha, ek item kam, mag pro missing, magpro missing, missing mag pro, missing magpro",
     "action": "Product Issues › Missing Item or Part",
     "answer": "Sorry about that. First, check every box and bag in your delivery: large orders can come in more than one package, on different days, and pre-order items ship when they're in stock.\n\nStill missing? Within 7 days of delivery, choose Missing Item or Part below, pick what's missing from your order, and we'll send it to you."
   },
   {
     "collection": "Damaged, Missing or Wrong Items",
     "question": "I received the wrong item, colour or risers",
-    "keywords": "wrong item, wrong product, wrong colour, wrong variant, wrong risers, risers for vertical, received instead of, delivered instead, got instead, sent instead, sent the wrong, incorrect order, wrong quantity, out of, not the same, and got, but got, i got, they sent, was sent, not what i ordered, wrong size sent, sent the wrong size, sent wrong, someone else's order, somebody else's order, not my order, different product, different item, given the wrong item, was given the wrong, instead got, got another, received the regular, received another, don't match, not matching, galat item aaya, galat product aaya, galat colour aaya, wrong item aaya, dusra product aaya, galat saman",
+    "keywords": "wrong item, wrong product, wrong colour, wrong variant, wrong risers, risers for vertical, received instead of, delivered instead, got instead, sent instead, sent the wrong, incorrect order, wrong quantity, out of, not the same, and got, but got, i got, they sent, was sent, not what i ordered, wrong size sent, sent the wrong size, sent wrong, someone else's order, somebody else's order, not my order, different product, different item, given the wrong item, was given the wrong, instead got, got another, received the regular, received another, don't match, not matching, galat item aaya, galat product aaya, galat colour aaya, wrong item aaya, dusra product aaya, galat saman, lite mags, sleeved mags, regular mags, wrong mags, received the wrong, gray instead of green, red instead of black, is incorrect product, incorrect product, order is incorrect, regular 35 pt, not the sleeved, instead got another",
     "action": "Product Issues › Received the Wrong Item",
     "answer": "Sorry we got that wrong. Within 7 days of delivery, choose Received the Wrong Item below, pick what you ordered and tell us what arrived instead, with a photo. We'll send the right item."
   },
@@ -226,7 +233,7 @@
   {
     "collection": "Warranty & Parts",
     "question": "Can I buy replacement parts like wheels, risers, lids or foam?",
-    "keywords": "replacement parts, spare parts, buy wheels, extra risers, foam dividers, inserts, buy a lid, replacement wheel, parts, new lid, order a lid, order parts, buy a part, replaceable wheels, purchase replacement, purchase wheels, buy replacement, wheels cracked, new wheels",
+    "keywords": "replacement parts, spare parts, buy wheels, extra risers, foam dividers, inserts, buy a lid, replacement wheel, parts, new lid, order a lid, order parts, buy a part, replaceable wheels, purchase replacement, purchase wheels, buy replacement, wheels cracked, new wheels, rubber feet, feet on the bottom, foot on the bottom, replacement foam, side panel, side board, replace the foam, shoes on the bottom, shoes on bottom, shoe on the bottom, tighten, loose foot, loose feet",
     "action": "Other Queries › General question",
     "answer": "Tell us below which part you need, how many, and which product it's for. Our team will let you know what's available and the price.\n\nIf a part arrived broken, report it within 7 days of delivery with Damaged or Defective. If it broke later with normal use, choose Warranty Claim."
   },
@@ -264,6 +271,20 @@
     "keywords": "discount code, promo code, coupon, code not working, code failed, invalid code, code expired",
     "action": "Other Queries › Discount code not working",
     "answer": "Check that the code is typed exactly as given, that it hasn't expired, and that the items in your cart qualify. Discount codes usually can't be combined with each other, and gift cards can't be combined with discount codes or promotions: you choose one or the other.\n\nStill not working? Tell us the code and the message you see."
+  },
+  {
+    "collection": "Payments & Discounts",
+    "question": "The price dropped after I ordered. Can I get the sale price?",
+    "keywords": "price adjustment, price match, price drop, price dropped, went on sale, now on sale, on sale now, on sale today, sale price, discounted price, black friday, black friday sale, black friday price, cyber monday, sale after i ordered, sale after i bought, bought at full price, paid full price, full price, cheaper now, now cheaper, lower price, price protection, refund the difference, credit the difference, difference in price, price difference, store credit, credit for the sale, honor the sale price, honour the sale price, 25% off, 25 off, sale credit, partial refund for the sale, get the discount, apply the sale, sale discount",
+    "action": "Other Queries › Payment Issue",
+    "answer": "Sale prices apply to orders placed while the sale is on, so the price of an earlier order doesn't change on its own. If you ordered shortly before a sale, choose Payment Issue below with your order number and the sale price you saw, and our team will review it.\n\nGood to know:\n\n- Your order hasn't shipped yet? You can also cancel it (Cancel Order) and place a new order at the sale price while the sale lasts.\n- Already delivered and unused? Our return policy applies: returns within 6 months, unused and in the original packaging."
+  },
+  {
+    "collection": "Payments & Discounts",
+    "question": "I forgot to use my discount code",
+    "keywords": "forgot to use my code, forgot to use the code, forgot my discount code, forgot the discount code, forgot to apply, forgot to apply the code, forgot to add the code, forgot the code, apply the code to my order, apply my code, apply the discount to my order, add the discount after, code after ordering, didn't apply the code, didn't use the code, welcome10, welcome code, welcome discount, first order discount, military discount, military code, add a discount code, use my code",
+    "action": "Other Queries › Discount code not working",
+    "answer": "Discount codes are added at checkout, so a code can't be added to an order on its own once it's placed. If you forgot to use one, choose Discount code not working below with your order number and the code, and our team will review it.\n\nYour order hasn't shipped yet? You can also cancel it (Cancel Order) and order again with the code."
   },
   {
     "collection": "Payments & Discounts",
@@ -317,7 +338,7 @@
   {
     "collection": "Orders & Delivery",
     "question": "Is the free gift included with my order?",
-    "keywords": "free gift, free sling bag, sling bag wasn't in the box, free sling bag missing, gift missing, complimentary, promotion, promo gift, bonus item, free item, gift with purchase, t-shirt, tshirt, shirt, sling, sling 2.0, $300, spend 300, sling bag missing, missing sling bag, missing free gift, free bag, free sling",
+    "keywords": "free gift, free sling bag, sling bag wasn't in the box, free sling bag missing, gift missing, complimentary, promotion, promo gift, bonus item, free item, gift with purchase, t-shirt, tshirt, shirt, sling, sling 2.0, $300, spend 300, sling bag missing, missing sling bag, missing free gift, free bag, free sling, two free items, 2 free items, free gifts, free gift at checkout",
     "action": "Product Issues › Missing Item or Part",
     "answer": "When your order qualifies for a free gift (like our free T-shirt or Sling 2.0 on orders of $300 or more, while that offer is running), it's added to your order and ships with it.\n\nYour order arrived without it? Choose Missing Item or Part below, pick the gift, and we'll send it to you."
   },
@@ -338,7 +359,7 @@
   {
     "collection": "Payments & Discounts",
     "question": "My payment didn't go through, or I was charged twice",
-    "keywords": "payment declined, card declined, payment failed, charged twice, double charged, pending charge, authorization, payment pending, billing, paypal, shop pay, afterpay, klarna, payment not going through, payment won't go through, payment issue, payment problem, payment error, card not accepted, card not working, card rejected, card error",
+    "keywords": "payment declined, card declined, payment failed, charged twice, double charged, pending charge, authorization, payment pending, billing, paypal, shop pay, afterpay, klarna, payment not going through, payment won't go through, payment issue, payment problem, payment error, card not accepted, card not working, card rejected, card error, apple pay, payment went through, no payment",
     "action": "Other Queries › Payment Issue",
     "answer": "A declined payment is usually down to the card's details or billing address not matching what the bank has, so check those first or try another payment method.\n\nA charge for an order that didn't go through is often a temporary hold that your bank releases on its own within a few business days.\n\nCharged twice, or the charge hasn't dropped off? Tell us below with your order number and we'll look into it."
   },
@@ -457,7 +478,7 @@
   {
     "collection": "Products & Care",
     "question": "How do I remove the protective film?",
-    "keywords": "remove film, peel film, protective film, plastic film, wrapper, sticker, peel off, cloudy",
+    "keywords": "remove film, peel film, protective film, plastic film, wrapper, sticker, peel off, cloudy, stickers peeling, stickers are peeling, peeling off, film on the lid, film that needs to be removed",
     "action": "Other Queries › Removing protective film",
     "answer": "Our acrylic ships with a thin protective film on both sides of each panel. Lift it from one corner with a fingernail and peel slowly, inside and out. Don't use a blade: it can scratch the acrylic.\n\nMarks still there once the film is off? Choose Damaged or Defective, with a photo."
   },
@@ -569,7 +590,7 @@
   {
     "collection": "Wholesale & Partners",
     "question": "Can I buy tax-free with a resale certificate?",
-    "keywords": "tax exempt, tax exemption, resale certificate, resale permit, sales tax exempt, reseller certificate",
+    "keywords": "tax exempt, tax exemption, resale certificate, resale permit, sales tax exempt, reseller certificate, tax charged, charged tax, tax refund, refund the tax, sales tax refund",
     "action": "Wholesale Queries › Tax exemption or resale certificate",
     "answer": "Send us your resale or tax exemption certificate below, with the email you order with. Our team will set up your account so tax isn't charged on qualifying orders."
   },
@@ -681,7 +702,7 @@
   {
     "collection": "Damaged, Missing or Wrong Items",
     "question": "My product has a manufacturing defect or is damaged inside",
-    "keywords": "manufacturing defect, manufacturing default, factory defect, made wrong, poor quality, quality issue, product quality, product quality issue, inside damaged, damaged inside, inside is damaged, inside of the product is damaged, foam torn, foam damaged, insert cracked, lining damaged, broken inside",
+    "keywords": "manufacturing defect, manufacturing default, factory defect, made wrong, poor quality, quality issue, product quality, product quality issue, inside damaged, damaged inside, inside is damaged, inside of the product is damaged, foam torn, foam damaged, insert cracked, lining damaged, broken inside, sharp hinges, hinges are sharp, sharp edges, cut myself, been cut, problem with my case, problem with my display case, problem with my new, problem with my",
     "action": "Product Issues › Product Quality Issue",
     "answer": "Sorry about that. If a part doesn't work, fit or line up as it should, or the inside (foam, inserts or lining) is damaged while the outside looks fine, choose Product Quality Issue below. Pick your order and the product, tell us what's wrong, and add photos or a video.\n\nOur team checks it and confirms whether a replacement, a repair or another solution is available."
   },

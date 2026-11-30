@@ -5,10 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { articleActions, articleCollections, correctQuery, htmlText, rankArticles, searchArticles, sectionsFromHtml, starterArticles, storeFacts, validAction } from "../app/services/help-desk-articles";
 import { answerQuestion, deleteArticle, searchAnswers, ensureArticles, productAnswer, recordSearch, restoreStarterArticles, unansweredSearches, voteArticle } from "../app/services/help-desk-articles.server";
-import { assistantMessage, assistantTurn, decide, HUMAN_TAG } from "../app/services/help-desk-assistant.server";
-import { ASSISTANT_COPY, CHAT_CLEARED, readAssistantCopy } from "../app/services/help-desk-assistant";
+import { assistantMessage, assistantTurn, decide, HUMAN_TAG, withoutPersonRequest } from "../app/services/help-desk-assistant.server";
+import { ASSISTANT_COPY, CHAT_ARCHIVED, CHAT_CLEARED, CHAT_RESETS, readAssistantCopy } from "../app/services/help-desk-assistant";
 import { requestSteps, wantsSteps } from "../app/services/help-desk-steps";
-import { addStaffMessage, asksToClearChat, clearCustomerChat, submitTicket } from "../app/services/help-desk.server";
+import { addStaffMessage, asksToClearChat, clearCustomerChat, submitTicket, updateTickets } from "../app/services/help-desk.server";
 import { renderRequestPage } from "../app/services/help-desk-request-page";
 import { topics } from "../app/services/help-desk";
 
@@ -157,7 +157,7 @@ describe("The request page's assistant", () => {
     expect(decide("thanks so much", [])).toEqual({ kind: "thanks" });
     expect(assistantMessage({ kind: "greet" }, "Sandy")).toMatch(/^Hi Sandy!/);
     expect(assistantMessage({ kind: "answer", answer: { ...sure("Where is my refund?").answer, url: "https://zion.test/policies/refund-policy" } }))
-      .toBe("About Where is my refund?.\n\nMore details: https://zion.test/policies/refund-policy\n\nDid that answer your question? If not, reply \"talk to a person\" and someone from our team will take over.");
+      .toBe("About Where is my refund?.\n\nMore details: https://zion.test/policies/refund-policy\n\nDid that answer your question? If not, tell me what's still wrong, or reply \"talk to a person\" to reach our team.");
     // Knows what it already said from the words of its answer, as well as from older messages' first line.
     expect(decide("where is my refund", [sure("Where is my refund?")], ["About Where is my refund?.\n\nDid that answer your question?"])).toMatchObject({ kind: "clarify", reason: "repeat" });
     // The store's own wording, with the customer's name where it asks for it.
@@ -352,6 +352,38 @@ describe("Help articles in the database", () => {
     expect(await clearCustomerChat(db, shop, "0".repeat(48))).toMatchObject({ errors: { form: expect.any(String) } });
   });
 
+  it("clears the customer's chat when the request is resolved, keeps the team's last reply, and keeps everything for the team", async () => {
+    const { ticketId } = await submitTicket(db, shop, (() => {
+      const body = new FormData();
+      for (const [key, value] of Object.entries({ requestKey: crypto.randomUUID(), name: "Sandy Lee", email: "sandy@example.com", topic: topics[5], query: "General question" })) body.set(key, value);
+      return body;
+    })());
+    await assistantTurn(db, undefined, shop, ticketId!, "where is my refund");
+    await addStaffMessage(db, shop, ticketId!, { kind: "reply", body: "Hi Sandy, let me check.", author: "Priya" });
+    await addStaffMessage(db, shop, ticketId!, { kind: "reply", body: "Your refund went out today.", author: "Priya", status: "Resolved" });
+    const ticket = await db.helpDeskTicket.findUniqueOrThrow({ where: { id: ticketId! } });
+    expect(ticket.status).toBe("Resolved");
+    // The team still has every message, with a note where the customer's chat was cleared.
+    const all = await db.helpDeskMessage.findMany({ where: { ticketId }, orderBy: { createdAt: "asc" } });
+    expect(all.map((message) => message.body)).toEqual(expect.arrayContaining(["Hi Sandy, let me check.", "Your refund went out today.", CHAT_ARCHIVED]));
+    expect(all.some((message) => message.kind === "bot")).toBe(true);
+    // The customer sees only the team's last reply (sent with Resolve), and why the chat is empty.
+    const visible = all.filter((message) => ["customer", "reply", "bot"].includes(message.kind) || CHAT_RESETS.includes(message.body));
+    const html = renderRequestPage({ ...ticket, messages: visible }, { imageCounts: new Map(), requestImages: 0, products: [], receivedProducts: [], canReply: false, maxImages: 3, maxLength: 5000 });
+    expect(html).toContain("Your refund went out today.");
+    expect(html).not.toContain("Hi Sandy, let me check.");
+    expect(html).not.toContain("General question");
+    expect(html).toContain("This chat was cleared when your request was resolved");
+    // Resolved from the ticket's status alone (no reply): everything before it is cleared.
+    await updateTickets(db, shop, [ticketId!], { status: "Open" });
+    await addStaffMessage(db, shop, ticketId!, { kind: "reply", body: "Anything else?", author: "Priya" });
+    // A minute later: no reply was just sent.
+    await db.$executeRaw`UPDATE "HelpDeskMessage" SET "createdAt" = "createdAt" - 60000 WHERE "ticketId" = ${ticketId}`;
+    await updateTickets(db, shop, [ticketId!], { status: "Resolved" });
+    const latest = await db.helpDeskMessage.findMany({ where: { ticketId, OR: [{ kind: { in: ["customer", "reply", "bot"] } }, { body: { in: CHAT_RESETS } }] }, orderBy: { createdAt: "asc" } });
+    expect(latest.at(-1)?.body).toBe(CHAT_ARCHIVED);
+  });
+
   it("answers in the request page chat, asks back when unsure, and hands over when asked", async () => {
     const { ticketId } = await submitTicket(db, shop, (() => {
       const body = new FormData();
@@ -374,7 +406,12 @@ describe("Help articles in the database", () => {
     // Photos alone are for the team, and the customer hears they arrived.
     expect(await assistantTurn(db, undefined, shop, ticketId!, "Sent 2 images")).toMatchObject({ decision: { kind: "silent" }, notifyTeam: true });
     expect((await bots()).at(-1)?.body).toMatch(/^Thanks Sandy, we've got them/);
-    const person = await assistantTurn(db, undefined, shop, ticketId!, "can I speak to a human please");
+    // Asked for a person: it asks what the question is, twice, before passing the chat on.
+    expect(await assistantTurn(db, undefined, shop, ticketId!, "can I speak to a human please")).toMatchObject({ decision: { kind: "askFirst", attempt: 1 }, notifyTeam: false, handoff: false });
+    expect((await bots()).at(-1)?.body).toMatch(/^Sure Sandy, I can get our team for you. Before I do, what's your question\?/);
+    expect(await assistantTurn(db, undefined, shop, ticketId!, "I want to talk to a person")).toMatchObject({ decision: { kind: "askFirst", attempt: 2 }, notifyTeam: false, handoff: false });
+    expect((await db.helpDeskTicket.findUniqueOrThrow({ where: { id: ticketId } })).humanRequestedAt).toBeNull();
+    const person = await assistantTurn(db, undefined, shop, ticketId!, "just connect me to a real person");
     expect(person).toMatchObject({ decision: { kind: "handoff", reason: "asked" }, notifyTeam: true, handoff: true });
     let ticket = await db.helpDeskTicket.findUniqueOrThrow({ where: { id: ticketId } });
     expect(ticket.humanRequestedAt).not.toBeNull();
@@ -394,6 +431,31 @@ describe("Help articles in the database", () => {
     expect(await assistantTurn(db, undefined, shop, ticketId!, "where is my refund")).toMatchObject({ decision: { kind: "silent" }, notifyTeam: true });
     expect(await assistantTurn(db, undefined, shop, ticketId!, "Sent 2 images")).toMatchObject({ decision: { kind: "silent" }, notifyTeam: true });
     expect((await bots()).length).toBe(quietBefore);
+  });
+
+  it("tries to answer before passing the chat to a person, and passes it on when it can't", async () => {
+    const newTicket = async () => (await submitTicket(db, shop, (() => {
+      const body = new FormData();
+      for (const [key, value] of Object.entries({ requestKey: crypto.randomUUID(), name: "Sandy Lee", email: "sandy@example.com", topic: topics[5], query: "General question" })) body.set(key, value);
+      return body;
+    })())).ticketId!;
+    expect(withoutPersonRequest("can I speak to a human please")).toBe("");
+    expect(withoutPersonRequest("I want to talk to someone about my refund taking too long")).toMatch(/refund/);
+    // A question asked with it: answered, and the chat stays with the assistant.
+    const withQuestion = await newTicket();
+    expect(await assistantTurn(db, undefined, shop, withQuestion, "I want to talk to a person, how long does a refund take to show up?"))
+      .toMatchObject({ decision: { kind: "answer", answer: { question: "Where is my refund?" } }, notifyTeam: false, handoff: false });
+    // Asked what the question is, the customer says, and it answers.
+    const answered = await newTicket();
+    expect(await assistantTurn(db, undefined, shop, answered, "talk to a human")).toMatchObject({ decision: { kind: "askFirst", attempt: 1 } });
+    expect(await assistantTurn(db, undefined, shop, answered, "how long does a refund take to show up")).toMatchObject({ decision: { kind: "answer" }, handoff: false });
+    // ...or it can't, and the chat goes to the team straight away.
+    const unanswered = await newTicket();
+    expect(await assistantTurn(db, undefined, shop, unanswered, "talk to a human")).toMatchObject({ decision: { kind: "askFirst", attempt: 1 } });
+    const turn = await assistantTurn(db, undefined, shop, unanswered, "my dog chewed the handle");
+    expect(turn).toMatchObject({ decision: { kind: "handoff", reason: "unanswered" }, notifyTeam: true, handoff: true });
+    expect(turn.reply).toMatch(/^Thanks Sandy. I can't answer that one myself, so I've passed your chat to our team/);
+    expect((await db.helpDeskTicket.findUniqueOrThrow({ where: { id: unanswered } })).humanRequestedAt).not.toBeNull();
   });
 
   it("always finds something: misspellings fixed, other words for the same thing, else related or popular answers", async () => {

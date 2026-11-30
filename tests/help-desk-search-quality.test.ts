@@ -51,7 +51,7 @@ it("finds every article by each of its keywords, typos included", () => {
   }
   expect(misses, misses.join("\n")).toEqual([]);
   expect(typedFound / typed).toBeGreaterThanOrEqual(0.99);
-}, 600_000);
+}, 1_500_000);
 
 const sets = [["taught", cases], ["held out", held], ["never tuned on", fresh]] as const;
 

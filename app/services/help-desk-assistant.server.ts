@@ -2,9 +2,10 @@ import type { PrismaClient } from "@prisma/client";
 import { assistantSources, listArticles, rankedAnswers, type Answer } from "./help-desk-articles.server";
 import { aiAssistantEnabled, aiDecide, type AiTurn } from "./help-desk-ai.server";
 import { correctQuery, searchWords } from "./help-desk-articles";
-import { ASSISTANT_COPY, CHAT_CLEARED, readAssistantCopy, withFirstName, type AssistantCopy } from "./help-desk-assistant";
+import { ASSISTANT_COPY, CHAT_RESETS, readAssistantCopy, withFirstName, type AssistantCopy } from "./help-desk-assistant";
 import { asksHow, stepsText, wantsSteps } from "./help-desk-steps";
 import { lookupTracking, type PublicTracking } from "./help-desk-orders.server";
+import { asksOrderChange, canSelfServe, ORDER_ACTIONS_MARK } from "./help-desk-selfserve.server";
 
 // The order a request is about, from its form values.
 function orderOf(details: string) {
@@ -78,8 +79,9 @@ export function orderStatusText(tracking: PublicTracking) {
 // shipping settings, policies, pages and products. With AI on
 // (help-desk-ai.server.ts) Claude reads the message; otherwise keyword
 // matching does. When it can't answer, it doesn't give up on the customer: it
-// asks what they mean and shows the closest answers. Only when the customer
-// asks for a person does it hand the chat to the team: the ticket is flagged
+// asks what they mean and shows the closest answers. Asked for a person, it
+// first asks what the question is (twice) and tries to answer it; only the
+// third time, or when it can't answer, does it hand the chat to the team: the ticket is flagged
 // "needs-human", raised to High priority, and the team is emailed. While the
 // team has the chat it still answers what it's sure of, and otherwise tells
 // the customer the team has their message: every message gets a reply.
@@ -158,7 +160,11 @@ export type Decision =
   | { kind: "smalltalk"; topic: SmallTalk }
   // The request's order, live from Shopify (asked where it is).
   | { kind: "orderStatus" }
-  | { kind: "handoff"; reason: "asked" }
+  // asked: the customer asked for a person three times. unanswered: they asked
+  // for one, said what it's about, and the assistant couldn't answer it.
+  | { kind: "handoff"; reason: "asked" | "unanswered" }
+  // Asked for a person: first, what's the question? (attempt 1 or 2)
+  | { kind: "askFirst"; attempt: 1 | 2 }
   | { kind: "silent" };
 
 type Ranked = { answer: Answer; score: number; share: number; coverage: number }[];
@@ -284,8 +290,10 @@ export function assistantMessage(decision: Decision, firstName = "", copy: Assis
       return decision.reply ?? withFirstName(copy.thanks, firstName);
     case "smalltalk":
       return withFirstName(copy[decision.topic], firstName);
+    case "askFirst":
+      return withFirstName(decision.attempt === 1 ? copy.askBeforeHandoff : copy.askBeforeHandoffAgain, firstName);
     case "handoff":
-      return withFirstName(copy.handoffAsked, firstName);
+      return withFirstName(decision.reason === "unanswered" ? copy.handoffUnanswered : copy.handoffAsked, firstName);
     default:
       return "";
   }
@@ -312,7 +320,7 @@ export async function assistantTurn(db: PrismaClient, admin: AdminClient | undef
   const ticket = await db.helpDeskTicket.findFirst({
     where: { id: ticketId, shop },
     select: { id: true, name: true, email: true, details: true, priority: true, tags: true, humanRequestedAt: true,
-      number: true, status: true, channel: true, category: true, subcategory: true, cancelStatus: true, addressStatus: true, returnStatus: true, editStatus: true, replacementStatus: true, replacementKind: true, quoteStatus: true, messages: { where: { OR: [{ kind: { in: ["customer", "reply", "bot"] } }, { kind: "event", body: CHAT_CLEARED }] }, orderBy: { createdAt: "desc" }, take: 30, select: { kind: true, body: true, createdAt: true } } },
+      number: true, status: true, channel: true, category: true, subcategory: true, cancelStatus: true, addressStatus: true, returnStatus: true, editStatus: true, replacementStatus: true, replacementKind: true, quoteStatus: true, messages: { where: { OR: [{ kind: { in: ["customer", "reply", "bot"] } }, { kind: "event", body: { in: CHAT_RESETS } }] }, orderBy: { createdAt: "desc" }, take: 30, select: { kind: true, body: true, createdAt: true } } },
   });
   const quiet: Turn = { decision: { kind: "silent" }, reply: "", notifyTeam: true, handoff: false };
   if (!ticket) return quiet;
@@ -346,10 +354,15 @@ export async function assistantTurn(db: PrismaClient, admin: AdminClient | undef
   // A request about an order, asked where it is: the order's live status from
   // Shopify. (The order has to be the customer's: its email must match.)
   const orderNumber = orderOf(ticket.details);
+  // Asked about their order while it's still at the warehouse: buttons to change
+  // its address, cancel it or change its items right in the chat (help-desk-selfserve.server.ts).
+  const aboutOrder = asksOrderStatus(text) || asksOrderChange(text);
+  const offerActions = Boolean(orderNumber && admin && aboutOrder) && await canSelfServe(db, admin!, shop, ticket.id).catch(() => false);
+  const withActions = (body: string) => offerActions ? `${body}\n\n${withFirstName(copy.orderActions, firstName)}\n${ORDER_ACTIONS_MARK}` : body;
   if (orderNumber && admin && asksOrderStatus(text)) {
     const tracking = await lookupTracking(admin, orderNumber, ticket.email).catch(() => undefined);
     if (tracking) {
-      const reply = `${orderStatusText(tracking)}\n\n${withFirstName(copy.followUp, firstName)}`;
+      const reply = withActions(`${orderStatusText(tracking)}\n\n${withFirstName(copy.followUp, firstName)}`);
       await say(reply);
       return { decision: { kind: "orderStatus" }, reply, notifyTeam: false, handoff: false };
     }
@@ -365,10 +378,29 @@ export async function assistantTurn(db: PrismaClient, admin: AdminClient | undef
   let decision = await smartDecide(db, admin, shop, text, answered, history, sent ? requestContext(ticket) : "")
     .catch((error): Decision => { console.error(`Help Desk assistant could not read a message on ticket ${ticket.id}:`, error); return { kind: "clarify", reason: "unsure", suggestions: [] }; });
   if (decision.kind === "silent") return quiet;
+  // Asked for a person: the assistant tries to help first. A question asked
+  // with it ("talk to a person, where is my refund?") it answers if it can;
+  // otherwise it asks what the question is, twice. The third time, or once the
+  // customer has said and it can't answer, the chat goes to the team.
+  const askedFirst = answered.filter((body) => body === withFirstName(copy.askBeforeHandoff, firstName) || body === withFirstName(copy.askBeforeHandoffAgain, firstName)).length;
+  if (decision.kind === "handoff") {
+    const rest = withoutPersonRequest(text);
+    const tried = rest ? await smartDecide(db, admin, shop, rest, answered, history, sent ? requestContext(ticket) : "").catch(() => null) : null;
+    if (tried?.kind === "answer") decision = tried;
+    else if (askedFirst < 2) decision = { kind: "askFirst", attempt: askedFirst === 0 ? 1 : 2 };
+  } else if (askedFirst && decision.kind === "clarify" && !(asksHow(text) && !decision.reply)) {
+    decision = { kind: "handoff", reason: "unanswered" };
+  }
   // On an order request, what the assistant can't answer is the team's: the
   // customer hears their request is in process, and the team is told.
   // (The AI's own reply stands: it knows the request and answers in its words.)
   if (orderNumber && decision.kind === "clarify" && decision.reason === "unsure" && !decision.reply && !asksHow(text)) {
+    // A change they can make themselves right now: the buttons, and nothing for the team yet.
+    if (offerActions) {
+      const reply = `${withFirstName(copy.orderActions, firstName)}\n${ORDER_ACTIONS_MARK}`;
+      await say(reply);
+      return { decision, reply, notifyTeam: false, handoff: false };
+    }
     const reply = withFirstName(copy.orderInProcess, firstName);
     await say(reply);
     return { decision, reply, notifyTeam: true, handoff: false };
@@ -382,22 +414,32 @@ export async function assistantTurn(db: PrismaClient, admin: AdminClient | undef
       reply = `${stepsText(previous.action)}\n\n${withFirstName(copy.followUp, firstName)}`;
     }
   }
+  if (decision.kind === "answer" || decision.kind === "clarify") reply = withActions(reply);
   // Just after the customer's message, so the chat reads in order.
   await say(reply);
   if (decision.kind !== "handoff") return { decision, reply, notifyTeam: false, handoff: false };
-  await handOff(db, shop, ticket, now);
+  await handOff(db, shop, ticket, now, decision.reason);
   return { decision, reply, notifyTeam: true, handoff: true };
+}
+
+// The customer's message without the asking for a person, when what's left
+// is a question of its own ("I want to talk to someone about my refund").
+export function withoutPersonRequest(text: string) {
+  const rest = text.replace(new RegExp(ASKS_FOR_PERSON.source, "gi"), " ").replace(/\s+/g, " ").trim();
+  return searchWords(rest).length >= 2 ? rest : "";
 }
 
 // Flags the request for the team: tagged needs-human, at least High
 // priority, unread, with a note on the timeline saying why.
-async function handOff(db: PrismaClient, shop: string, ticket: { id: string; priority: string; tags: string }, now: Date) {
+async function handOff(db: PrismaClient, shop: string, ticket: { id: string; priority: string; tags: string }, now: Date, reason: "asked" | "unanswered" = "asked") {
   const tags = [...new Set([...ticket.tags.split(",").map((tag) => tag.trim()).filter(Boolean), HUMAN_TAG])].join(",");
   await db.helpDeskTicket.updateMany({
     where: { id: ticket.id, shop },
     data: { humanRequestedAt: now, tags, unread: true, lastActivityAt: now, ...(ticket.priority === "Low" || ticket.priority === "Normal" ? { priority: "High" } : {}) },
   });
-  await db.helpDeskMessage.create({ data: { ticketId: ticket.id, kind: "event", author: ASSISTANT, body: "Customer asked to talk to a person. Waiting for a person from the team.", createdAt: new Date(now.getTime() + 2) } });
+  await db.helpDeskMessage.create({ data: { ticketId: ticket.id, kind: "event", author: ASSISTANT, body: reason === "unanswered"
+    ? "Customer asked to talk to a person, and the assistant couldn't answer their question. Waiting for a person from the team."
+    : "Customer asked to talk to a person. Waiting for a person from the team.", createdAt: new Date(now.getTime() + 2) } });
 }
 
 // The first answer on a new question (General Inquiry): only when the

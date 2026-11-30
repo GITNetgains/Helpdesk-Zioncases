@@ -1,5 +1,6 @@
-import { addressFromValues, addressLines, cancelScopes, countryName, fieldLabels, VIDEO_EXTENSIONS, type ShippingAddress, parseEditRequest } from "./help-desk";
+import { addressFromValues, addressLines, cancelScopes, countries, countryName, fieldLabels, PROVINCES, VIDEO_EXTENSIONS, type ShippingAddress, parseEditRequest } from "./help-desk";
 import { ASSISTANT_AVATAR, nameInitial } from "./help-desk-avatar";
+import { CHAT_ARCHIVED } from "./help-desk-assistant";
 import { REFUND_DISCLAIMER } from "./help-desk-form";
 
 // The customer-facing pages served through the app proxy: the private request
@@ -207,6 +208,9 @@ const STYLES = `<style>
 .hdt-files{display:inline-flex;align-items:center;gap:6px;margin-top:12px;padding:5px 12px;border-radius:999px;background:#fff;border:1px solid var(--line);font-size:12px;font-weight:600}
 .hdt-system{display:flex;align-items:center;gap:12px;width:100%;margin-top:12px;color:#c9d1ea;font-size:12px;font-weight:600}
 .hdt-system::before,.hdt-system::after{content:"";flex:1;height:1px;background:rgba(255,255,255,.15)}
+.hdt .hdt-archived{display:block;max-width:420px;margin:12px auto 0;padding:10px 14px;border-radius:12px;background:rgba(255,255,255,.06);text-align:center;font-weight:500;line-height:1.5}
+.hdt .hdt-archived::before,.hdt .hdt-archived::after{content:none}
+.hdt[data-chat-theme="light"] .hdt-archived{background:#eef0f5}
 .hdt-foot{padding:14px clamp(14px,2.4vw,22px) 18px;border-top:1px solid rgba(255,255,255,.08);background:#141e3d;color:#c9d1ea;border-radius:0 0 20px 20px}
 .hdt .hdt-foot label{color:#e8ebf5}
 .hdt .hdt-foot .hdt-drop{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.25)}
@@ -310,6 +314,48 @@ const STYLES = `<style>
 @media (max-width:560px){.hdt-steps li{font-size:11px}.hdt button{width:100%}.hdt .hdt-send{width:50px}.hdt-actions{display:block}.hdt-hint{display:none}.hdt-body{max-width:90%}.hdt-chatbox{right:12px;bottom:12px;width:min(420px,calc(100vw - 24px));height:min(620px,calc(100dvh - 40px));min-height:300px}.hdt-chat-launcher{right:16px;bottom:16px}}
 .hdt-toast{position:fixed;left:50%;bottom:24px;z-index:9999;transform:translateX(-50%);padding:12px 20px;border-radius:999px;background:#172351;color:#fff;font-size:14px;font-weight:600;box-shadow:0 10px 30px rgba(23,35,81,.3);transition:opacity .4s ease,transform .4s ease}
 .hdt-toast[data-hide]{opacity:0;transform:translate(-50%,10px)}
+/* Self-service: buttons under the assistant's message, and the dialog they open */
+.hdt .hdt-self{display:grid;gap:8px;margin-top:12px}
+.hdt .hdt-self-btn{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:10px 14px;border:1px solid rgba(255,255,255,.22);border-radius:12px;background:rgba(255,255,255,.08);color:inherit;font:inherit;font-size:14px;font-weight:600;text-align:left;cursor:pointer;transition:background .15s,border-color .15s,transform .15s}
+.hdt .hdt-self-btn:hover{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.4);transform:translateY(-1px)}
+.hdt .hdt-self-btn i{font-style:normal;width:20px;text-align:center}
+.hdt .hdt-self-btn[data-tone="danger"]{border-color:rgba(239,58,36,.55)}
+.hdt[data-chat-theme="light"] .hdt-self-btn{border-color:#d4d7de;background:#fff;color:#172351}
+.hdt[data-chat-theme="light"] .hdt-self-btn:hover{border-color:#172351;background:#f5f6f9}
+.hdt[data-chat-theme="light"] .hdt-self-btn[data-tone="danger"]{border-color:#f3b7ae;color:#b3261e}
+.hdt-dialog{--ink:#172351;--muted:#5b6275;--line:#e6e8ee;--accent:#ef3a24;width:min(560px,calc(100vw - 24px));max-height:calc(100vh - 32px);padding:0;border:0;border-radius:20px;background:#fff;color:var(--ink);font-size:15px;line-height:1.55;box-shadow:0 30px 80px rgba(23,35,81,.35);overflow:auto}
+.hdt-dialog::backdrop{background:rgba(15,21,45,.55)}
+.hdt-dialog *{box-sizing:border-box}
+.hdt-dialog-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 22px;border-bottom:1px solid var(--line);background:#fff}
+.hdt-dialog-head h2{margin:0;color:var(--ink);font-size:18px;font-weight:700}
+.hdt-dialog-x{width:36px;height:36px;border:0;border-radius:50%;background:#f3f4f7;color:var(--ink);font-size:16px;cursor:pointer}
+.hdt-dialog-body{display:grid;gap:14px;padding:20px 22px 22px}
+.hdt-dialog-form{display:grid;gap:14px}
+.hdt-dialog-lead{margin:0;color:var(--muted)}
+.hdt-dialog-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.hdt-dialog-field{display:grid;gap:6px;font-size:14px;font-weight:600}
+.hdt-dialog-field input,.hdt-dialog-field select,.hdt-dialog-item select{width:100%;min-height:44px;padding:8px 12px;border:1px solid #c9ccd5;border-radius:10px;background:#fff;color:var(--ink);font:inherit;font-weight:400}
+.hdt-dialog-field input:focus,.hdt-dialog-field select:focus,.hdt-dialog-item select:focus{outline:2px solid rgba(239,58,36,.35);border-color:var(--accent)}
+.hdt-dialog-error{color:#b3261e;font-weight:500}
+.hdt-dialog-error:empty{display:none}
+.hdt-dialog-items{margin:0;padding-left:20px;color:var(--ink)}
+.hdt-dialog-item{display:grid;grid-template-columns:48px minmax(0,1fr);gap:8px 12px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:14px}
+.hdt-dialog-item img,.hdt-dialog-item>i{width:48px;height:48px;border-radius:10px;object-fit:cover;background:#f3f4f7;display:grid;place-items:center;font-style:normal}
+.hdt-dialog-item strong{display:block;font-size:14px}
+.hdt-dialog-item small{color:var(--muted)}
+.hdt-dialog-item-controls{grid-column:1/-1;display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px}
+.hdt-dialog-totals{display:grid;gap:4px;padding:14px 16px;border-radius:14px;background:#f5f6f9}
+.hdt-dialog-due{font-weight:650}
+.hdt-dialog-msg{margin:0;padding:12px 14px;border-radius:12px;background:#eef3fd;color:#173a80}
+.hdt-dialog-msg[data-tone="ok"]{background:#e3f5ea;color:#0c5132}
+.hdt-dialog-msg[data-tone="error"]{background:#fde8e6;color:#8e1f0b}
+.hdt-dialog-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:4px}
+.hdt-dialog-primary,.hdt-dialog-secondary{min-height:46px;padding:10px 20px;border-radius:12px;font:inherit;font-size:15px;font-weight:650;cursor:pointer}
+.hdt-dialog-primary{border:0;background:#172351;color:#fff}
+.hdt-dialog-primary[data-tone="danger"]{background:#ef3a24}
+.hdt-dialog-primary[data-busy],.hdt-dialog-primary:disabled{opacity:.7;cursor:progress}
+.hdt-dialog-secondary{border:1px solid #c9ccd5;background:#fff;color:var(--ink)}
+@media(max-width:520px){.hdt-dialog-grid{grid-template-columns:1fr}.hdt-dialog-actions>*{flex:1 1 100%}.hdt-dialog-item-controls{grid-template-columns:1fr}}
 .hdt-msg[data-fresh] .hdt-body{animation:hdt-fresh 2.4s ease}
 .hdt-msg[data-pending] .hdt-body{opacity:.75}
 @keyframes hdt-fresh{0%{box-shadow:0 0 0 4px rgba(239,58,36,.35)}100%{box-shadow:0 0 0 0 rgba(239,58,36,0)}}
@@ -833,6 +879,197 @@ const SCRIPT = `<script>
   window.addEventListener('resize', pinUnderHeader);
   window.addEventListener('scroll', function () { if (!pinUnderHeader.queued) { pinUnderHeader.queued = true; requestAnimationFrame(function () { pinUnderHeader.queued = false; pinUnderHeader(); }); } }, { passive: true });
 
+  // ---- Self-service: change the address, cancel, or change the items of an
+  // order still at the warehouse, in a dialog over the chat (the chat itself
+  // refreshes, so a half-filled form there would be lost). The server checks
+  // everything again, and the assistant says how it went in the chat.
+  function el(tag, attrs, children) {
+    var node = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (key) {
+      if (key === 'text') node.textContent = attrs[key];
+      else if (attrs[key] !== false && attrs[key] != null) node.setAttribute(key, attrs[key] === true ? '' : attrs[key]);
+    });
+    (children || []).forEach(function (child) { if (child) node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child); });
+    return node;
+  }
+  function readJson(id) { var node = document.getElementById(id); try { return node ? JSON.parse(node.textContent) : null; } catch (e) { return null; } }
+  var dialog = null;
+  function closeSelf() { if (dialog) { dialog.close(); dialog.remove(); dialog = null; } }
+  function openSelf(title, body) {
+    closeSelf();
+    dialog = el('dialog', { class: 'hdt-dialog', 'aria-label': title }, [
+      el('div', { class: 'hdt-dialog-head' }, [el('h2', { text: title }), el('button', { type: 'button', class: 'hdt-dialog-x', 'aria-label': 'Close', text: '✕' })]),
+      el('div', { class: 'hdt-dialog-body' }, [body]),
+    ]);
+    dialog.querySelector('.hdt-dialog-x').addEventListener('click', closeSelf);
+    dialog.addEventListener('cancel', function (event) { event.preventDefault(); closeSelf(); });
+    document.body.appendChild(dialog);
+    if (dialog.showModal) dialog.showModal(); else dialog.setAttribute('open', '');
+    return dialog.querySelector('.hdt-dialog-body');
+  }
+  function setBody(body, nodes) { body.replaceChildren.apply(body, nodes); }
+  function message(text, tone) { return el('p', { class: 'hdt-dialog-msg', 'data-tone': tone || 'info', role: tone === 'error' ? 'alert' : 'status', text: text }); }
+  function post(fields) {
+    var data = new FormData();
+    data.set('token', token);
+    Object.keys(fields).forEach(function (key) { data.set(key, fields[key]); });
+    return fetch(base, { method: 'POST', body: data, headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+      .then(function (response) { return response.json(); });
+  }
+  // Done (or passed to the team): close, and show the assistant's message in the chat.
+  function finish(body, result) {
+    if (result && result.errors) return false;
+    setBody(body, [message(result && result.message || 'Something went wrong. Please try again.', result && result.ok ? 'ok' : 'error'),
+      el('div', { class: 'hdt-dialog-actions' }, [el('button', { type: 'button', class: 'hdt-dialog-primary', text: 'Back to the chat' })])]);
+    body.querySelector('.hdt-dialog-primary').addEventListener('click', closeSelf);
+    refresh(false);
+    return true;
+  }
+  function busyButton(button, text) { button.disabled = true; button.setAttribute('data-busy', ''); button.textContent = text; }
+  function field(label, name, value, attrs) {
+    var input = el(attrs && attrs.select ? 'select' : 'input', Object.assign({ name: name, id: 'hdt-self-' + name }, attrs && attrs.select ? {} : { value: value || '', autocomplete: (attrs && attrs.autocomplete) || 'off' }, attrs && attrs.required ? { required: true } : {}));
+    if (attrs && attrs.select) attrs.select.forEach(function (option) { var node = el('option', { value: option[0], text: option[1] }); if (option[0] === value) node.selected = true; input.appendChild(node); });
+    return el('label', { class: 'hdt-dialog-field', for: 'hdt-self-' + name }, [el('span', { text: label }), input, el('small', { class: 'hdt-dialog-error', 'data-for': name })]);
+  }
+
+  function addressForm(body, order) {
+    var current = order.address || {};
+    var countries = readJson('hdt-countries') || [];
+    var provinces = readJson('hdt-provinces') || {};
+    var form = el('form', { class: 'hdt-dialog-form', novalidate: true }, [
+      el('p', { class: 'hdt-dialog-lead', text: 'Order ' + order.name + ' ships to: ' + (order.addressText || 'no address yet') + '. Enter the new address:' }),
+      field('Full name', 'name', current.name, { required: true, autocomplete: 'name' }),
+      field('Street address', 'address1', current.address1, { required: true, autocomplete: 'address-line1' }),
+      field('Apartment, suite (optional)', 'address2', current.address2, { autocomplete: 'address-line2' }),
+      el('div', { class: 'hdt-dialog-grid' }, [field('City', 'city', current.city, { required: true, autocomplete: 'address-level2' }), field('ZIP / Postal code', 'zip', current.zip, { required: true, autocomplete: 'postal-code' })]),
+      el('div', { class: 'hdt-dialog-grid' }, [
+        field('Country', 'country', current.country || 'US', { select: countries }),
+        el('div', { class: 'hdt-dialog-province' }),
+      ]),
+      field('Phone (optional)', 'phone', current.phone, { autocomplete: 'tel' }),
+      el('div', { class: 'hdt-dialog-actions' }, [el('button', { type: 'submit', class: 'hdt-dialog-primary', text: 'Update address' }), el('button', { type: 'button', class: 'hdt-dialog-secondary', text: 'Cancel' })]),
+    ]);
+    function provinceField() {
+      var holder = form.querySelector('.hdt-dialog-province');
+      var list = provinces[form.elements.country.value];
+      holder.replaceChildren(list ? field('State / Province', 'province', current.province, { select: [['', 'Choose']].concat(list) }) : field('State / Province (optional)', 'province', current.province));
+    }
+    provinceField();
+    form.elements.country.addEventListener('change', provinceField);
+    form.querySelector('.hdt-dialog-secondary').addEventListener('click', closeSelf);
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var button = form.querySelector('.hdt-dialog-primary');
+      form.querySelectorAll('.hdt-dialog-error').forEach(function (node) { node.textContent = ''; });
+      var fields = { intent: 'self-address' };
+      ['name', 'address1', 'address2', 'city', 'zip', 'country', 'province', 'phone'].forEach(function (name) { fields[name] = form.elements[name] ? form.elements[name].value : ''; });
+      busyButton(button, 'Updating...');
+      post(fields).then(function (result) {
+        if (finish(body, result)) return;
+        Object.keys(result.errors || {}).forEach(function (name) { var slot = form.querySelector('[data-for="' + name + '"]'); if (slot) slot.textContent = result.errors[name]; });
+        button.disabled = false; button.removeAttribute('data-busy'); button.textContent = 'Update address';
+      }).catch(function () { finish(body, null); });
+    });
+    setBody(body, [form]);
+  }
+
+  function cancelForm(body, order) {
+    var reasons = [['Ordered by mistake', 'Ordered by mistake'], ['Ordered the wrong item, size or color', 'Ordered the wrong item, size or color'], ['Found a better price', 'Found a better price'],
+      ['Delivery will take too long', 'Delivery will take too long'], ['Duplicate order', 'Duplicate order'], ['Changed my mind', 'Changed my mind'], ['Other', 'Other']];
+    var form = el('form', { class: 'hdt-dialog-form' }, [
+      el('p', { class: 'hdt-dialog-lead', text: 'Cancel order ' + order.name + ' (' + order.total + ')? The whole order is cancelled and refunded to your original payment method. This can\\'t be undone.' }),
+      el('ul', { class: 'hdt-dialog-items' }, order.items.map(function (item) { return el('li', { text: item.quantity + ' × ' + item.title + (item.variant ? ' (' + item.variant + ')' : '') }); })),
+      field('Why are you cancelling?', 'reason', reasons[0][0], { select: reasons }),
+      el('div', { class: 'hdt-dialog-actions' }, [el('button', { type: 'submit', class: 'hdt-dialog-primary', 'data-tone': 'danger', text: 'Yes, cancel my order' }), el('button', { type: 'button', class: 'hdt-dialog-secondary', text: 'Keep my order' })]),
+    ]);
+    form.querySelector('.hdt-dialog-secondary').addEventListener('click', closeSelf);
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      busyButton(form.querySelector('.hdt-dialog-primary'), 'Cancelling...');
+      post({ intent: 'self-cancel', reason: form.elements.reason.value }).then(function (result) { finish(body, result); }).catch(function () { finish(body, null); });
+    });
+    setBody(body, [form]);
+  }
+
+  function editForm(body, order) {
+    var rows = order.items.map(function (item) {
+      var quantity = el('select', { name: 'q-' + item.lineItemId, 'aria-label': 'Quantity of ' + item.title });
+      for (var count = item.quantity; count >= 0; count--) quantity.appendChild(el('option', { value: String(count), text: count === 0 ? 'Remove' : String(count) }));
+      var variant = null;
+      var others = item.variants.filter(function (option) { return option.title !== item.variant; });
+      if (others.length) {
+        variant = el('select', { name: 'v-' + item.lineItemId, 'aria-label': 'Change ' + item.title + ' to' }, [el('option', { value: '', text: 'Keep ' + (item.variant || 'as is') })]);
+        others.forEach(function (option) { variant.appendChild(el('option', { value: option.id, disabled: !option.available, text: option.title + (option.price ? ' · ' + option.price : '') + (option.available ? '' : ' (sold out)') })); });
+      }
+      return el('div', { class: 'hdt-dialog-item' }, [
+        item.image ? el('img', { src: item.image, alt: '', width: '48', height: '48' }) : el('i', { 'aria-hidden': 'true', text: '📦' }),
+        el('div', {}, [el('strong', { text: item.title }), item.variant ? el('small', { text: item.variant }) : null]),
+        el('div', { class: 'hdt-dialog-item-controls' }, [quantity, variant]),
+      ]);
+    });
+    var totals = el('div', { class: 'hdt-dialog-totals', hidden: true });
+    var form = el('form', { class: 'hdt-dialog-form' }, [el('p', { class: 'hdt-dialog-lead', text: 'Change what\\'s on order ' + order.name + '. See the new total before anything changes.' })].concat(rows, [
+      totals,
+      el('div', { class: 'hdt-dialog-actions' }, [el('button', { type: 'submit', class: 'hdt-dialog-primary', text: 'See the new total' }), el('button', { type: 'button', class: 'hdt-dialog-secondary', text: 'Cancel' })]),
+    ]));
+    var previewed = '';
+    function lines() {
+      return order.items.map(function (item) {
+        var swap = form.elements['v-' + item.lineItemId];
+        return { lineItemId: item.lineItemId, quantity: Number(form.elements['q-' + item.lineItemId].value), variantId: swap ? swap.value : '' };
+      });
+    }
+    form.addEventListener('change', function () { previewed = ''; totals.hidden = true; form.querySelector('.hdt-dialog-primary').textContent = 'See the new total'; });
+    form.querySelector('.hdt-dialog-secondary').addEventListener('click', closeSelf);
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var button = form.querySelector('.hdt-dialog-primary');
+      var current = JSON.stringify(lines());
+      if (previewed === current) {
+        busyButton(button, 'Updating...');
+        post({ intent: 'self-edit', lines: current }).then(function (result) { finish(body, result); }).catch(function () { finish(body, null); });
+        return;
+      }
+      busyButton(button, 'Working out the total...');
+      post({ intent: 'self-edit', preview: '1', lines: current }).then(function (result) {
+        button.disabled = false; button.removeAttribute('data-busy');
+        if (!result.ok || !result.totals) { button.textContent = 'See the new total'; totals.hidden = false; totals.replaceChildren(message(result.message || 'Please try again.', 'error')); return; }
+        var due = Number(result.totals.outstanding.amount);
+        var money = function (value) { return Number(value.amount).toFixed(2) + ' ' + value.currencyCode; };
+        totals.replaceChildren(
+          el('p', { text: 'Was ' + (result.totals.before ? money(result.totals.before) : '-') + ', now ' + money(result.totals.after) + '.' }),
+          el('p', { class: 'hdt-dialog-due', text: due > 0 ? 'You\\'ll pay ' + money(result.totals.outstanding) + ' more: we\\'ll email you a secure link.' : due < 0 ? 'We\\'ll refund ' + Math.abs(due).toFixed(2) + ' ' + result.totals.outstanding.currencyCode + ' to your original payment method.' : 'No change in price.' }));
+        totals.hidden = false;
+        previewed = current;
+        button.textContent = 'Confirm changes';
+      }).catch(function () { finish(body, null); });
+    });
+    setBody(body, [form]);
+  }
+
+  var SELF_TITLES = { address: 'Change shipping address', cancel: 'Cancel order', edit: 'Change items, colour or size' };
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest && event.target.closest('[data-hdt-self]');
+    if (!button || !token) return;
+    var kind = button.getAttribute('data-hdt-self');
+    var body = openSelf(SELF_TITLES[kind] || 'Your order', message('Checking your order...'));
+    fetch(base + '?ticket=' + encodeURIComponent(token) + '&selfserve=1', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
+      .then(function (response) { return response.json(); })
+      .then(function (options) {
+        if (!options.available || !options.order) {
+          setBody(body, [message(options.reason || 'This order can no longer be changed here.', 'error'),
+            el('p', { class: 'hdt-dialog-lead', text: 'Write to us in the chat and our team will help.' }),
+            el('div', { class: 'hdt-dialog-actions' }, [el('button', { type: 'button', class: 'hdt-dialog-primary', text: 'Back to the chat' })])]);
+          body.querySelector('.hdt-dialog-primary').addEventListener('click', closeSelf);
+          return;
+        }
+        if (kind === 'address') addressForm(body, options.order);
+        else if (kind === 'cancel') cancelForm(body, options.order);
+        else editForm(body, options.order);
+      })
+      .catch(function () { setBody(body, [message('We couldn\\'t load your order. Please try again.', 'error')]); });
+  });
+
   enhance(document.querySelector('.hdt') || document);
   toBottom(false);
   if (root && token) {
@@ -876,6 +1113,18 @@ const FOLLOW_UPS = ["That helped, thanks", "Talk to a person"];
 // The assistant's message: its paragraphs, and the questions it offers ("It
 // might be one of these:", "for example:" and a "- " list) as buttons to ask them.
 const SUGGESTIONS_LEAD = /(one of these|for example)[^:\n]*:\s*$/i;
+// The line the assistant adds for them (same as ORDER_ACTIONS_MARK in help-desk-selfserve.server.ts).
+export const ORDER_ACTIONS_MARK = "[order-actions]";
+const ORDER_ACTION_BUTTONS = `<div class="hdt-self" role="group" aria-label="Change your order">
+<button type="button" class="hdt-self-btn" data-hdt-self="address"><i aria-hidden="true">📍</i>Change shipping address</button>
+<button type="button" class="hdt-self-btn" data-hdt-self="edit"><i aria-hidden="true">🔁</i>Change items, colour or size</button>
+<button type="button" class="hdt-self-btn" data-hdt-self="cancel" data-tone="danger"><i aria-hidden="true">✕</i>Cancel order</button></div>`;
+// Countries and states for the address form, as JSON the page's script reads
+// (no "}}" or "{%": the page is rendered as Liquid by the theme).
+const jsonForPage = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c").replace(/\}\}/g, "} }").replace(/\{\{/g, "{ {").replace(/\{%/g, "{ %");
+const SELF_SERVICE_DATA = () => `<script type="application/json" id="hdt-countries">${jsonForPage(countries.map(({ code, name }) => [code, name]))}</script>
+<script type="application/json" id="hdt-provinces">${jsonForPage(PROVINCES)}</script>`;
+
 function botBody(text: string) {
   const lines = text.split(/\r?\n/);
   const out: string[] = [];
@@ -883,6 +1132,12 @@ function botBody(text: string) {
   const flush = () => { if (paragraph.length) out.push(`<p>${paragraph.map(escape).join("<br>")}</p>`); paragraph = []; };
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index];
+    // Self-service buttons for an order still at the warehouse (help-desk-selfserve.server.ts).
+    if (line.trim() === ORDER_ACTIONS_MARK) {
+      flush();
+      out.push(ORDER_ACTION_BUTTONS);
+      continue;
+    }
     if (SUGGESTIONS_LEAD.test(line) && lines[index + 1]?.startsWith("- ")) {
       paragraph.push(line);
       flush();
@@ -1170,6 +1425,8 @@ ${productList("Received", extras.receivedProducts)}${productList(wrongItem ? "Wa
   ticket.messages.forEach((entry, index) => { if (entry.kind === "event") clearedAt = index; });
   const cleared = clearedAt >= 0;
   const shown = ticket.messages.slice(clearedAt + 1).filter((entry) => entry.kind !== "event");
+  // Cleared because the request was resolved (not by the customer).
+  const archived = cleared && ticket.messages[clearedAt].body === CHAT_ARCHIVED;
 
   // Handed to the team: "Connecting you to a person" until someone joins; then who's chatting.
   const connecting = Boolean(ticket.humanRequestedAt) && !resolved;
@@ -1192,6 +1449,8 @@ ${productList("Received", extras.receivedProducts)}${productList(wrongItem ? "Wa
     quick,
     ...(connecting ? [`<div class="hdt-connecting" role="status"><span class="hdt-dots" aria-hidden="true"><i></i><i></i><i></i></span><div><strong>Connecting you to a person...</strong><span>Someone from our team will join this chat shortly. Keep writing here if you like: they'll see everything, and we'll email you when they reply.</span></div></div>`] : []),
     ...(resolved ? [`<p class="hdt-system">Request resolved</p>`] : []),
+    // Cleared when it was resolved: say so, so an empty chat doesn't look like a fault.
+    ...(resolved && archived ? [`<p class="hdt-system hdt-archived">This chat was cleared when your request was resolved. Our team still has the whole conversation if you need it.</p>`] : []),
   ].join("");
 
   const foot = extras.canReply ? `<div class="hdt-foot" id="reply">${note(state)}
@@ -1250,5 +1509,5 @@ ${shipmentCard(extras.shipment)}
 <p>This page is private to you. Keep the link to yourself: anyone with it can see this request.</p>
 <p>Looking for another request? <a href="?ticket=">Find it with its number</a>.</p></div>
 </aside>
-</div>`, ` data-hdt-stamp="${escape(stamp)}" data-hdt-token="${escape(ticket.accessToken)}"${push ? ` data-hdt-push="${escape(extras.pushKey!)}"` : ""}${resolved ? "" : " data-chat-open data-chat-locked"}`);
+</div>${values.orderNumber && !resolved ? SELF_SERVICE_DATA() : ""}`, ` data-hdt-stamp="${escape(stamp)}" data-hdt-token="${escape(ticket.accessToken)}"${push ? ` data-hdt-push="${escape(extras.pushKey!)}"` : ""}${resolved ? "" : " data-chat-open data-chat-locked"}`);
 }

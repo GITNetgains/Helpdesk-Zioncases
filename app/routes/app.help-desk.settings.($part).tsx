@@ -7,7 +7,7 @@ import { describeRate, parseDays, processingDays, rateTransit, shippingAnswer, t
 import { adminContext, helpDeskAction, loadSettings } from "../services/help-desk-admin.server";
 import { articleActions, articleCollections } from "../services/help-desk-articles";
 import { ASSISTANT_COPY, ASSISTANT_COPY_FIELDS, MAX_ASSISTANT_COPY } from "../services/help-desk-assistant";
-import { categories, categoryNames, describeCategory, resolutionTypes, rootCauses, rootCauseTeams, subcategoriesOf } from "../services/help-desk-taxonomy";
+import { categoryDescription, categoryKeys, subcategoryItems, taxonomyLabel, taxonomyOptions, type Taxonomy, type TaxonomyItem, type TaxonomyKind } from "../services/help-desk-taxonomy";
 import { IconTile, since, type Tone } from "../components/HelpDeskUi";
 import { DAY, HelpDeskNavigation, useLiveRefresh, useResultToast } from "../components/help-desk/shared";
 import { switchTheme, THEME_MODES, useThemeMode, type ThemeMode } from "../components/help-desk/theme";
@@ -30,8 +30,12 @@ type SettingsData = ReturnType<typeof useLoaderData<typeof loader>>;
 
 type Macro = SettingsData["macros"][number];
 
+// The store's own classification (Settings › Categories), from the page's data.
+const useTaxonomy = () => useLoaderData<typeof loader>().taxonomy;
+
 function MacroEditor({ macro, onDone }: { macro?: Macro; onDone?: () => void }) {
   const fetcher = useFetcher<typeof action>();
+  const taxonomy = useTaxonomy();
   const [title, setTitle] = useState(macro?.title ?? "");
   const [body, setBody] = useState(macro?.body ?? "");
   const [category, setCategory] = useState(macro?.category ?? "");
@@ -46,15 +50,15 @@ function MacroEditor({ macro, onDone }: { macro?: Macro; onDone?: () => void }) 
   return <s-stack gap="base">
     <s-text-field label="Name" value={title} maxLength={80} error={fetcher.data?.errors.title} onInput={(event) => setTitle(event.currentTarget.value ?? "")} />
     <s-grid gridTemplateColumns="repeat(auto-fit, minmax(220px, 1fr))" gap="base">
-      <s-select label="Use for" value={category} details={category ? `Suggested first on ${category} tickets.` : "Offered on every ticket."}
+      <s-select label="Use for" value={category} details={category ? `Suggested first on ${taxonomyLabel(taxonomy, "category", category)} tickets.` : "Offered on every ticket."}
         onChange={(event) => { setCategory(event.currentTarget.value ?? ""); setSubcategory(""); }}>
         <s-option value="">Any ticket (general reply)</s-option>
-        {categoryNames.map((value) => <s-option key={value} value={value}>{value}</s-option>)}
+        {taxonomyOptions(taxonomy.categories, category).map(({ value, label }) => <s-option key={value} value={value}>{label}</s-option>)}
       </s-select>
       {category && <s-select label="Sub-category" value={subcategory} details="Optional. Pick one to suggest it only for that issue."
         onChange={(event) => setSubcategory(event.currentTarget.value ?? "")}>
         <s-option value="">Whole category</s-option>
-        {subcategoriesOf(category).map((value) => <s-option key={value} value={value}>{value}</s-option>)}
+        {taxonomyOptions(subcategoryItems(taxonomy, category), subcategory).map(({ value, label }) => <s-option key={value} value={value}>{label}</s-option>)}
       </s-select>}
     </s-grid>
     <s-text-area label="Reply" rows={6} value={body} maxLength={MAX_MESSAGE_LENGTH} error={fetcher.data?.errors.body}
@@ -68,8 +72,8 @@ function MacroEditor({ macro, onDone }: { macro?: Macro; onDone?: () => void }) 
 }
 
 // General replies first, then categories in the taxonomy's order.
-function groupsByCategory(macros: Macro[]) {
-  return ["General", ...categoryNames]
+function groupsByCategory(macros: Macro[], taxonomy: Taxonomy) {
+  return ["General", ...categoryKeys(taxonomy, true)]
     .map((group) => [group, macros.filter((macro) => (macro.category || "General") === group)] as const)
     .filter(([, list]) => list.length);
 }
@@ -78,16 +82,17 @@ function SavedReplies({ macros }: { macros: SettingsData["macros"] }) {
   const [editing, setEditing] = useState("");
   const [adding, setAdding] = useState(macros.length === 0);
   const remove = useFetcher<typeof action>();
+  const taxonomy = useTaxonomy();
   useResultToast(remove, "Saved reply deleted");
   return <s-section heading="Saved replies">
     <s-stack gap="base">
       <s-paragraph color="subdued">Give each reply the category it answers. On a ticket, replies for its category are suggested first, above the general ones. These placeholders fill in by themselves: {macroPlaceholders.map(([key]) => `{{ ${key} }}`).join(", ")}.</s-paragraph>
-      {groupsByCategory(macros).map(([group, list]) => <s-stack key={group} gap="small-200">
+      {groupsByCategory(macros, taxonomy).map(([group, list]) => <s-stack key={group} gap="small-200">
       <s-stack direction="inline" gap="small-200" alignItems="center">
-        <s-heading>{group}</s-heading>
+        <s-heading>{group === "General" ? group : taxonomyLabel(taxonomy, "category", group)}</s-heading>
         <s-badge>{list.length}</s-badge>
       </s-stack>
-      {group !== "General" && <s-text color="subdued">{describeCategory(group)}</s-text>}
+      {group !== "General" && <s-text color="subdued">{categoryDescription(taxonomy, group)}</s-text>}
       {list.map((macro) => editing === macro.id
         ? <s-box key={macro.id} border="base" borderRadius="base" padding="base"><MacroEditor macro={macro} onDone={() => setEditing("")} /></s-box>
         : <s-box key={macro.id} border="base" borderRadius="base" padding="base">
@@ -95,7 +100,7 @@ function SavedReplies({ macros }: { macros: SettingsData["macros"] }) {
             <s-stack gap="none">
               <s-stack direction="inline" gap="small-200" alignItems="center">
                 <s-text type="strong">{macro.title}</s-text>
-                {macro.subcategory && <s-badge tone="info">{macro.subcategory}</s-badge>}
+                {macro.subcategory && <s-badge tone="info">{taxonomyLabel(taxonomy, "subcategory", macro.subcategory, macro.category)}</s-badge>}
               </s-stack>
               <s-text color="subdued">{macro.body.replace(/\s+/g, " ").slice(0, 110)}{macro.body.length > 110 ? "..." : ""}</s-text>
             </s-stack>
@@ -582,13 +587,78 @@ function AppearanceSettings() {
   </>;
 }
 
-// How the team classifies tickets: what each category means, which team owns
-// each root cause, and what to record when a ticket is resolved.
+// One item of the store's classification: its name (and description or team),
+// on or off, its place in the list, and delete for the ones the team added.
+// Renaming never changes a ticket: tickets keep the item, shown by its new name.
+function TaxonomyRow({ item, kind, description, team, first, last }: {
+  item: TaxonomyItem; kind: TaxonomyKind; description?: string; team?: string; first: boolean; last: boolean;
+}) {
+  const save = useFetcher<typeof action>();
+  const other = useFetcher<typeof action>();
+  const [label, setLabel] = useState(item.label);
+  const [about, setAbout] = useState(description ?? "");
+  const [owner, setOwner] = useState(team ?? "");
+  useEffect(() => { setLabel(item.label); setAbout(description ?? ""); setOwner(team ?? ""); }, [item.label, description, team]);
+  useResultToast(save, "Saved");
+  useResultToast(other, "Updated");
+  const dirty = label !== item.label || (description !== undefined && about !== description) || (team !== undefined && owner !== team);
+  const busy = save.state !== "idle" || other.state !== "idle";
+  const errors = save.data?.errors ?? {};
+  const act = (data: Record<string, string>) => void other.submit({ id: item.id, ...data }, { method: "post" });
+  return <s-stack gap="small-200">
+    <s-grid gridTemplateColumns={team !== undefined ? "minmax(0, 2fr) minmax(0, 1.2fr) auto" : "minmax(0, 1fr) auto"} gap="small-300" alignItems="end">
+      <s-text-field label={kind === "category" ? "Category" : kind === "subcategory" ? "Sub-category" : kind === "rootCause" ? "Root cause" : "Resolution"}
+        labelAccessibilityVisibility={kind === "category" ? "visible" : "exclusive"} value={label} maxLength={60} error={errors.label}
+        onInput={(event) => setLabel(event.currentTarget.value ?? "")} />
+      {team !== undefined && <s-text-field label="Team that can fix it" labelAccessibilityVisibility="exclusive" placeholder="Team" value={owner} maxLength={60} error={errors.team}
+        onInput={(event) => setOwner(event.currentTarget.value ?? "")} />}
+      <s-stack direction="inline" gap="small-100" alignItems="center">
+        <s-switch label="On" labelAccessibilityVisibility="exclusive" checked={item.enabled} disabled={busy}
+          onChange={(event) => act({ intent: "taxonomy-update", enabled: String(event.currentTarget.checked ?? false) })} />
+        <s-button variant="tertiary" icon="arrow-up" accessibilityLabel="Move up" disabled={busy || first} onClick={() => act({ intent: "taxonomy-move", direction: "up" })} />
+        <s-button variant="tertiary" icon="arrow-down" accessibilityLabel="Move down" disabled={busy || last} onClick={() => act({ intent: "taxonomy-move", direction: "down" })} />
+        {!item.starter && <s-button variant="tertiary" tone="critical" icon="delete" accessibilityLabel="Delete" disabled={busy}
+          onClick={() => act({ intent: "taxonomy-delete" })} />}
+      </s-stack>
+    </s-grid>
+    {description !== undefined && <s-text-area label="What it covers" rows={2} value={about} maxLength={300} error={errors.description}
+      onInput={(event) => setAbout(event.currentTarget.value ?? "")} />}
+    {dirty && <s-stack direction="inline" gap="small-200">
+      <s-button variant="primary" loading={save.state !== "idle"} disabled={!label.trim()}
+        onClick={() => void save.submit({ intent: "taxonomy-update", id: item.id, label, ...(description !== undefined ? { description: about } : {}), ...(team !== undefined ? { team: owner } : {}) }, { method: "post" })}>Save</s-button>
+      <s-button variant="tertiary" onClick={() => { setLabel(item.label); setAbout(description ?? ""); setOwner(team ?? ""); }}>Cancel</s-button>
+    </s-stack>}
+    {!item.enabled && <s-text color="subdued">Turned off: not offered on tickets any more. Tickets that have it keep it.</s-text>}
+  </s-stack>;
+}
+
+// Adds the team's own category, sub-category, root cause or resolution.
+function TaxonomyAdd({ kind, parent = "", withTeam = false, label: title }: { kind: TaxonomyKind; parent?: string; withTeam?: boolean; label: string }) {
+  const fetcher = useFetcher<typeof action>();
+  const [label, setLabel] = useState("");
+  const [team, setTeam] = useState("");
+  useResultToast(fetcher, "Added");
+  useEffect(() => {
+    if (fetcher.state === "idle" && fetcher.data && !Object.keys(fetcher.data.errors).length) { setLabel(""); setTeam(""); }
+  }, [fetcher.state, fetcher.data]);
+  const errors = fetcher.data?.errors ?? {};
+  return <s-grid gridTemplateColumns={withTeam ? "minmax(0, 2fr) minmax(0, 1.2fr) auto" : "minmax(0, 1fr) auto"} gap="small-300" alignItems="end">
+    <s-text-field label={title} value={label} maxLength={60} error={errors.label ?? errors.form} onInput={(event) => setLabel(event.currentTarget.value ?? "")} />
+    {withTeam && <s-text-field label="Team that can fix it" value={team} maxLength={60} error={errors.team} onInput={(event) => setTeam(event.currentTarget.value ?? "")} />}
+    <s-button loading={fetcher.state !== "idle"} disabled={!label.trim() || (withTeam && !team.trim())}
+      onClick={() => void fetcher.submit({ intent: "taxonomy-add", kind, parent, label, team }, { method: "post" })}>Add</s-button>
+  </s-grid>;
+}
+
+// How the team classifies tickets, and the store's own lists to edit: what
+// each category means, which team owns each root cause, and what to record
+// when a ticket is resolved. All of it is kept in the database.
 function CategoriesGuide() {
-  const teams = [...new Set(Object.values(rootCauseTeams))];
+  const taxonomy = useTaxonomy();
+  const on = (items: TaxonomyItem[]) => items.filter((item) => item.enabled).length;
   return <>
-    <SettingsIntro icon="flag" tone="navy" title="Categories" description="Every ticket gets a category, a sub-category, a root cause and a resolution. That turns support into product insight: which problems are most common, why they happen and who can prevent them."
-      status={`${categories.length} categories`} statusTone="success" />
+    <SettingsIntro icon="flag" tone="navy" title="Categories" description="Every ticket gets a category, a sub-category, a root cause and a resolution. That turns support into product insight: which problems are most common, why they happen and who can prevent them. Rename, add, reorder or turn off any of them here."
+      status={`${on(taxonomy.categories)} categories`} statusTone="success" />
 
     <s-section heading="How it works">
       <ol style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 10 }}>
@@ -602,44 +672,35 @@ function CategoriesGuide() {
 
     <s-section heading="Categories and sub-categories">
       <s-stack gap="base">
-        <s-text color="subdued">Pick the category for what the problem <i>is</i>, not what the customer asked for. A broken case they want refunded is Product Damage, with Refund as the resolution.</s-text>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 12 }}>
-          {categories.map((category) => <div key={category.name} style={{ border: "1px solid var(--hd-border, #E3E3E3)", borderRadius: 12, padding: 14, display: "grid", gap: 8, alignContent: "start" }}>
-            <s-text type="strong">{category.name}</s-text>
-            <s-text color="subdued">{category.description}</s-text>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {category.subcategories.map((sub) => <s-badge key={sub}>{sub}</s-badge>)}
-            </div>
-            <s-link href={`/app/help-desk?view=all&category=${encodeURIComponent(category.name)}`}>See tickets</s-link>
-          </div>)}
-        </div>
+        <s-text color="subdued">Pick the category for what the problem <i>is</i>, not what the customer asked for. A broken case they want refunded is Product Damage, with Refund as the resolution. Renaming one keeps every ticket that has it; turning one off stops it being offered.</s-text>
+        {taxonomy.categories.map((category, index) => <s-box key={category.id} border="base" borderRadius="base" padding="base">
+          <s-stack gap="base">
+            <TaxonomyRow item={category} kind="category" description={category.description} first={index === 0} last={index === taxonomy.categories.length - 1} />
+            <s-stack gap="small-200">
+              <s-text type="strong">Sub-categories</s-text>
+              {category.subcategories.map((sub, subIndex) => <TaxonomyRow key={sub.id} item={sub} kind="subcategory" first={subIndex === 0} last={subIndex === category.subcategories.length - 1} />)}
+              <TaxonomyAdd kind="subcategory" parent={category.key} label="Add a sub-category" />
+            </s-stack>
+            <s-link href={`/app/help-desk?view=all&category=${encodeURIComponent(category.key)}`}>See tickets</s-link>
+          </s-stack>
+        </s-box>)}
+        <TaxonomyAdd kind="category" label="Add a category" />
       </s-stack>
     </s-section>
 
     <s-section heading="Root causes: who can fix it">
       <s-stack gap="base">
         <s-text color="subdued">The root cause is <i>why</i> it happened. Each one belongs to the team that can stop it happening again, so the overview can tell them what to fix.</s-text>
-        <s-table>
-          <s-table-header-row>
-            <s-table-header listSlot="primary">Team</s-table-header>
-            <s-table-header>Root causes</s-table-header>
-          </s-table-header-row>
-          <s-table-body>
-            {teams.map((team) => <s-table-row key={team}>
-              <s-table-cell><s-text type="strong">{team}</s-text></s-table-cell>
-              <s-table-cell>{rootCauses.filter((cause) => rootCauseTeams[cause] === team).join(" · ")}</s-table-cell>
-            </s-table-row>)}
-          </s-table-body>
-        </s-table>
+        {taxonomy.rootCauses.map((cause, index) => <TaxonomyRow key={cause.id} item={cause} kind="rootCause" team={cause.team} first={index === 0} last={index === taxonomy.rootCauses.length - 1} />)}
+        <TaxonomyAdd kind="rootCause" withTeam label="Add a root cause" />
       </s-stack>
     </s-section>
 
     <s-section heading="Resolutions">
       <s-stack gap="base">
         <s-text color="subdued">What you did for the customer. Record one on every resolved ticket; the overview shows your refund, replacement and store credit rates.</s-text>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-          {resolutionTypes.map((value) => <s-badge key={value}>{value}</s-badge>)}
-        </div>
+        {taxonomy.resolutions.map((resolution, index) => <TaxonomyRow key={resolution.id} item={resolution} kind="resolution" first={index === 0} last={index === taxonomy.resolutions.length - 1} />)}
+        <TaxonomyAdd kind="resolution" label="Add a resolution" />
       </s-stack>
     </s-section>
 
@@ -901,8 +962,8 @@ function SettingsScreen({ screen }: { screen: SettingsData }) {
       status: screen.shipping.setup ? "From your Shopify rates" : "Set up in Shopify first", statusTone: screen.shipping.setup ? "success" : "info" },
     { id: "shipstation", label: "ShipStation", icon: "order", tone: "blue", description: "Checks for labels before an address changes, and keeps ShipStation in step.",
       status: shipStationConnected ? "Connected" : screen.shipStation.hasKeys ? "Choose a store" : "Not connected", statusTone: shipStationConnected ? "success" : "warning" },
-    { id: "categories", label: "Categories", icon: "flag", tone: "navy", description: "How tickets are classified, who can fix each root cause, and what to record.",
-      status: "Guide", statusTone: "neutral" },
+    { id: "categories", label: "Categories", icon: "flag", tone: "navy", description: "How tickets are classified, who can fix each root cause, and what to record. Edit your own lists.",
+      status: `${screen.taxonomy.categories.filter((category) => category.enabled).length} categories`, statusTone: "neutral" },
     { id: "photos", label: "AI photo check", icon: "image", tone: "green", description: "Checks customer photos for AI generation, reuse and editing.",
       status: !screen.ai.enabled ? "Off" : detectorConnected ? "Detector connected" : "Detector not connected", statusTone: !screen.ai.enabled ? "neutral" : detectorConnected ? "success" : "warning" },
     { id: "appearance", label: "Appearance", icon: "settings", tone: "navy", description: "Light or dark Help Desk screens, for this browser.",

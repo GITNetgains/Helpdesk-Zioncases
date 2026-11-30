@@ -7,7 +7,7 @@ import {
 } from "../services/help-desk";
 import { adminContext, helpDeskAction, loadTicket } from "../services/help-desk-admin.server";
 import type { TicketProduct } from "../services/help-desk-email.server";
-import { categoryNames, describeCategory, groupMacros, resolutionTypes, rootCauses, subcategoriesOf, teamFor } from "../services/help-desk-taxonomy";
+import { categoryDescription, causeTeam, groupMacros, resolutionKeys, subcategoryItems, taxonomyLabel, taxonomyOptions, type Taxonomy } from "../services/help-desk-taxonomy";
 import { buildChecks, PHOTO_VERDICT, PhotoCheckButton, PhotoReportModal } from "../components/PhotoReport";
 import { ASSISTANT_AVATAR, nameInitial } from "../services/help-desk-avatar";
 import { AddressBadge, EditBadge, QuoteBadge, ReplacementBadge, ReturnBadge, ago, CancelBadge, DAY, DeleteConfirm, duration, formatDate, StatusBadge, ticketHref, useLiveRefresh, useResultToast } from "../components/help-desk/shared";
@@ -721,57 +721,59 @@ function MediaSwitch({ ticket, kind }: { ticket: TicketData["ticket"]; kind: key
 
 // Category › Sub-category › Root cause › Resolution. Set automatically when the
 // ticket arrives; correcting it keeps the overview's reports accurate.
-function Classification({ ticket, busy, update }: { ticket: TicketData["ticket"]; busy: boolean; update: (changes: Record<string, string>) => void }) {
-  const subcategories = subcategoriesOf(ticket.category);
+// The store's own lists (Settings › Categories): turned-off items stay only where a ticket still has them.
+function Classification({ ticket, taxonomy, busy, update }: { ticket: TicketData["ticket"]; taxonomy: Taxonomy; busy: boolean; update: (changes: Record<string, string>) => void }) {
+  const subcategories = taxonomyOptions(subcategoryItems(taxonomy, ticket.category), ticket.subcategory);
   const needsResolution = ticket.status === "Resolved" && !ticket.resolutionType;
   // Until someone on the team changes the category, it's the app's guess.
   const automatic = Boolean(ticket.category) && !ticket.messages.some((message) => message.kind === "event" && /^Category (set to|cleared)/.test(message.body));
-  const team = teamFor(ticket.rootCause);
+  const team = causeTeam(taxonomy, ticket.rootCause);
   // What the customer asked for on the form ("What would you like?"), as a
   // resolution the team can confirm with one click. Never set for them: what
   // the team does can differ.
   const asked = ticket.details.resolution || "";
-  const askedType = asked === "Return" ? "Return accepted" : (resolutionTypes as readonly string[]).includes(asked) ? asked : "";
+  const askedType = asked === "Return" ? "Return accepted" : resolutionKeys(taxonomy).includes(asked) ? asked : "";
+  const option = ({ value, label }: { value: string; label: string }) => <s-option key={value} value={value}>{label}</s-option>;
   return <s-stack gap="base">
     <s-stack gap="small-100">
       {automatic && <s-stack direction="inline"><s-badge tone="info" icon="wand">Set automatically</s-badge></s-stack>}
       <s-text color="subdued">{automatic ? "Guessed from the customer's request. Check it and change it if it's wrong." : "What this ticket is about and how it ended. The overview reports use it."}</s-text>
     </s-stack>
-    <s-select label="Category" value={ticket.category} disabled={busy} details={describeCategory(ticket.category) || undefined}
+    <s-select label="Category" value={ticket.category} disabled={busy} details={categoryDescription(taxonomy, ticket.category) || undefined}
       onChange={(event) => update({ category: event.currentTarget.value ?? "" })}>
       <s-option value="">Not classified</s-option>
-      {categoryNames.map((value) => <s-option key={value} value={value}>{value}</s-option>)}
+      {taxonomyOptions(taxonomy.categories, ticket.category).map(option)}
     </s-select>
     {subcategories.length > 0 && <s-select label="Sub-category" value={ticket.subcategory} disabled={busy} onChange={(event) => update({ subcategory: event.currentTarget.value ?? "" })}>
       <s-option value="">Not set</s-option>
-      {subcategories.map((value) => <s-option key={value} value={value}>{value}</s-option>)}
+      {subcategories.map(option)}
     </s-select>}
     <s-select label="Root cause" value={ticket.rootCause} disabled={busy}
       details={team ? `Fixed by: ${team}` : "Why did this happen? Set it once you know, so the right team can fix it."}
       onChange={(event) => update({ rootCause: event.currentTarget.value ?? "" })}>
       <s-option value="">Not known yet</s-option>
-      {rootCauses.map((value) => <s-option key={value} value={value}>{value}</s-option>)}
+      {taxonomyOptions(taxonomy.rootCauses, ticket.rootCause).map(option)}
     </s-select>
     <s-select label="Resolution" value={ticket.resolutionType} disabled={busy} error={needsResolution ? "Record how this ticket was resolved." : undefined}
       details={needsResolution ? undefined : "What you did for the customer. Set it when you resolve the ticket."}
       onChange={(event) => update({ resolutionType: event.currentTarget.value ?? "" })}>
       <s-option value="">Not resolved yet</s-option>
-      {resolutionTypes.map((value) => <s-option key={value} value={value}>{value}</s-option>)}
+      {taxonomyOptions(taxonomy.resolutions, ticket.resolutionType).map(option)}
     </s-select>
     {asked && ticket.resolutionType !== askedType && <s-stack direction="inline" gap="small-200" alignItems="center">
-      <s-text color="subdued">Customer asked for: <s-text type="strong">{asked}</s-text></s-text>
+      <s-text color="subdued">Customer asked for: <s-text type="strong">{askedType ? taxonomyLabel(taxonomy, "resolution", askedType) : asked}</s-text></s-text>
       {askedType && <s-button variant="tertiary" disabled={busy} onClick={() => update({ resolutionType: askedType })}>Use this</s-button>}
     </s-stack>}
     <s-link href="/app/help-desk/settings/categories" target="_blank">Which category should I pick?</s-link>
   </s-stack>;
 }
 
-function ClassificationSection({ ticket }: { ticket: TicketData["ticket"] }) {
+function ClassificationSection({ ticket, taxonomy }: { ticket: TicketData["ticket"]; taxonomy: Taxonomy }) {
   const fetcher = useFetcher<typeof action>();
   useResultToast(fetcher, "Classification updated");
   const update = (changes: Record<string, string>) => void fetcher.submit({ intent: "update", id: ticket.id, ...changes }, { method: "post" });
   return <SideCard heading="Classification">
-    <Classification ticket={ticket} busy={fetcher.state !== "idle"} update={update} />
+    <Classification ticket={ticket} taxonomy={taxonomy} busy={fetcher.state !== "idle"} update={update} />
   </SideCard>;
 }
 
@@ -1798,7 +1800,7 @@ function TicketDetail({ screen }: { screen: TicketData }) {
       </s-stack>
     </SideCard>
 
-    <ClassificationSection ticket={ticket} />
+    <ClassificationSection ticket={ticket} taxonomy={screen.taxonomy} />
 
     <SideCard heading="Recent orders">
       {orders === null ? <s-paragraph color="subdued">Orders couldn&apos;t be loaded.</s-paragraph>

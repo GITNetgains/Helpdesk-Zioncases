@@ -59,10 +59,10 @@ describe("Ticket orders from Shopify", () => {
   it("lists a product's variants for a wrong colour or size, without Shopify's Default Title", async () => {
     const admin = (nodes: unknown[]) => ({ graphql: vi.fn(async () => new Response(JSON.stringify({ data: { product: { variants: { nodes } } } }))) });
     expect(await productVariants(admin([
-      { title: "Black", availableForSale: true, selectedOptions: [{ name: "Color", value: "Black" }] },
+      { id: "gid://shopify/ProductVariant/11", title: "Black", price: "49.99", availableForSale: true, selectedOptions: [{ name: "Color", value: "Black" }] },
       { title: "Blue", availableForSale: false, selectedOptions: [{ name: "Color", value: "Blue" }] },
     ]), "gid://shopify/Product/1"))
-      .toEqual([{ title: "Black", available: true, options: { Color: "Black" } }, { title: "Blue", available: false, options: { Color: "Blue" } }]);
+      .toEqual([{ id: "gid://shopify/ProductVariant/11", title: "Black", price: "49.99", available: true, options: { Color: "Black" } }, { id: "", title: "Blue", price: "", available: false, options: { Color: "Blue" } }]);
     expect(await productVariants(admin([{ title: "Default Title", availableForSale: true }]), "gid://shopify/Product/1")).toEqual([]);
     // Not a product ID: nothing asked of Shopify.
     const unused = admin([]);

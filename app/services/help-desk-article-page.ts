@@ -115,6 +115,16 @@ const STYLES = `<style>
 .hda .hda-contact h2{color:#fff;font-size:19px;font-weight:700}
 .hda-contact p{color:rgba(255,255,255,.78);font-size:14px}
 .hda .hda-contact a.hda-back{color:#fff;font-size:14px;font-weight:600}
+/* Search results */
+.hda-chip i svg{width:13px;height:13px}
+.hda-results{display:grid;gap:12px;margin:0;padding:22px 0 0;border-top:1px solid var(--line);list-style:none}
+.hda .hda-result{display:grid;gap:6px;padding:18px 20px;border:1px solid var(--line);border-radius:16px;background:#fff;color:var(--ink);text-decoration:none;transition:border-color .15s,box-shadow .15s,transform .15s}
+.hda .hda-result:hover{border-color:rgba(239,58,36,.45);box-shadow:0 10px 28px rgba(23,35,81,.08);transform:translateY(-1px)}
+.hda-result-where{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.hda-result-where svg{width:14px;height:14px}
+.hda-result strong{font-size:18px;line-height:1.35}
+.hda-result-text{color:#4a5063;font-size:15px;font-weight:400;line-height:1.6}
+.hda-result-more{color:var(--accent);font-size:14px;font-weight:650}
 .hda-missing{display:grid;gap:14px;margin-top:28px;padding:clamp(28px,5vw,56px);border:1px solid var(--line);border-radius:22px;background:#fff;text-align:center;justify-items:center}
 @media(max-width:640px){.hda-next{display:grid}.hda-next .hda-button{justify-content:center}.hda-vote{display:grid}.hda-body{font-size:16px}}
 </style>`;
@@ -128,10 +138,13 @@ const CALENDAR_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor
 const page = (title: string, body: string) => `{% layout 'theme' %}${STYLES}<section class="hda" aria-label="${escape(title)}">${body}</section>`;
 
 // The search band at the top: searching goes back to the Help Desk page, which answers it.
-const hero = (home: string, query: string) => `<div class="hda-hero"><p class="hda-kicker">Help Center</p><h2>How can we help?</h2>
-<form method="get" action="${escape(home)}" role="search">${SEARCH_ICON}
-<input type="search" name="q" value="${escape(query)}" placeholder="Search for answers, like &quot;where is my order?&quot;" aria-label="Search for answers" autocomplete="off" maxlength="300">
-<button type="submit">Search</button></form></div>`;
+// Searching opens the results on a page of their own (renderSearchPage); the
+// Help Desk page to go back to comes along. Without the proxy path (an old
+// link), it searches on the Help Desk page instead.
+const hero = (home: string, query: string, endpoint = "") => `<div class="hda-hero"><p class="hda-kicker">Help Center</p><h2>How can we help?</h2>
+<form method="get" action="${escape(endpoint || home)}" role="search">${SEARCH_ICON}
+<input type="search" name="${endpoint ? "search" : "q"}" value="${escape(query)}" placeholder="Search for answers, like &quot;where is my order?&quot;" aria-label="Search for answers" autocomplete="off" maxlength="300" required>
+${endpoint ? `<input type="hidden" name="from" value="${escape(home)}">` : ""}<button type="submit">Search</button></form></div>`;
 
 const linkList = (title: string, links: Link[], endpoint: string, home: string) => links.length
   ? `<div class="hda-box"><h2>${escape(title)}</h2><ul>${links.map((link) => `<li><a href="${escape(articleHref(endpoint, link.id, home))}">${DOC_ICON}<span>${escape(link.question)}</span></a></li>`).join("")}</ul></div>` : "";
@@ -151,7 +164,7 @@ export function renderArticlePage(answer: ArticlePageAnswer, extras: ArticlePage
   // The request the answer leads to, right under it: the quickest way on.
   const next = answer.action ? `<div class="hda-next"><div><strong>${escape(option ? `Ready? ${option}` : "Ready to send us a request?")}</strong>
 <span>It only takes a minute, and our team takes it from there.</span></div><a class="hda-button" href="${escape(request)}">${escape(option || answer.action)} &rarr;</a></div>` : "";
-  return page(answer.question, `${hero(home, query)}
+  return page(answer.question, `${hero(home, query, endpoint)}
 <ol class="hda-crumbs" aria-label="Breadcrumb"><li><a href="${escape(home)}">${HOME_ICON}Help Center</a></li><li>${escape(where)}</li><li aria-current="page">${escape(answer.question)}</li></ol>
 <div class="hda-layout">
 <div class="hda-main">
@@ -192,6 +205,57 @@ ${linkList("Popular questions", popular, endpoint, home)}
   });
 })();
 </script>`);
+}
+
+export type SearchPageResult = { id: string; question: string; answer: string; collection: string; source: ArticlePageAnswer["source"] };
+export type SearchPageExtras = {
+  home: string; endpoint: string; query: string; popular: Link[];
+  // What the search looked for instead (a misspelling fixed), or that these are only close.
+  correctedTo?: string; related?: boolean;
+};
+
+// The answer's opening words, for the result card.
+const snippet = (text: string) => {
+  const plain = text.replace(/\s+/g, " ").replace(/(^|\s)-\s+/g, "$1").trim();
+  return plain.length > 190 ? `${plain.slice(0, 190).replace(/\s+\S*$/, "")}…` : plain;
+};
+
+// Everything a search found, on a page like an article's: the search band,
+// the results as cards that open each answer, and popular questions beside them.
+export function renderSearchPage(results: SearchPageResult[], extras: SearchPageExtras) {
+  const { home, endpoint, query, popular, correctedTo, related } = extras;
+  const heading = !results.length ? `No answers for “${query}” yet`
+    : correctedTo ? `Showing results for “${correctedTo}”`
+    : related ? `No exact match for “${query}”` : `${results.length} ${results.length === 1 ? "answer" : "answers"} for “${query}”`;
+  const lead = !results.length ? "Try other words, or send us a request and our team will help."
+    : correctedTo ? `We couldn't find “${query}”, so we searched for “${correctedTo}” instead.`
+    : related ? "These answers might help." : "Choose the answer that fits your question.";
+  const cards = results.map((result) => {
+    const where = result.source === "article" ? result.collection || "Help articles" : SOURCE_LABEL[result.source];
+    return `<li><a class="hda-result" href="${escape(articleHref(endpoint, result.id, home, query))}">
+<span class="hda-result-where">${DOC_ICON}${escape(where)}</span>
+<strong>${escape(result.question)}</strong>
+<span class="hda-result-text">${escape(snippet(result.answer))}</span>
+<span class="hda-result-more">Read answer &rarr;</span></a></li>`;
+  }).join("");
+  return page(`Search results for ${query}`, `${hero(home, query, endpoint)}
+<ol class="hda-crumbs" aria-label="Breadcrumb"><li><a href="${escape(home)}">${HOME_ICON}Help Center</a></li><li aria-current="page">Search results</li></ol>
+<div class="hda-layout">
+<div class="hda-main">
+<section class="hda-card" aria-labelledby="hda-results-title">
+<span class="hda-chip"><i aria-hidden="true">${SEARCH_ICON}</i>Search results</span>
+<h1 id="hda-results-title">${escape(heading)}</h1>
+<p class="hda-meta">${escape(lead)}</p>
+${cards ? `<ul class="hda-results">${cards}</ul>` : ""}
+</section>
+<div class="hda-contact"><h2>Still need help?</h2><p>Send us a request and our team will take it from there. You'll get a private page to follow it and chat with us.</p>
+<div><a class="hda-button hda-button-dark" href="${escape(withParams(home, { request: "1" }))}">Send us a request</a></div>
+<a class="hda-back" href="${escape(home)}">&larr; Back to the Help Center</a></div>
+</div>
+<aside class="hda-aside">
+${linkList("Popular questions", popular, endpoint, home)}
+</aside>
+</div>`);
 }
 
 export function renderMissingArticle(home: string, query = "") {

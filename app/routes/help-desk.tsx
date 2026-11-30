@@ -5,7 +5,7 @@ import { ADDRESS_FIELDS, addressFromValues, cancelReasons, cancelScopes, countri
 import { liveStamp, renderLookupPage, renderRequestPage } from "../services/help-desk-request-page";
 import { formGroups } from "../services/help-desk-form";
 import { addCustomerMessage, clearCustomerChat, customerCanReply, MAX_REPLY_IMAGES, readHelpDeskForm, submitTicket } from "../services/help-desk.server";
-import { asksToClearChat, CHAT_CLEARED } from "../services/help-desk-assistant";
+import { asksToClearChat, CHAT_RESETS } from "../services/help-desk-assistant";
 import { checkOrderChange, conflictingRequest, customerOrders, issueItems, lookupTracking, productVariants, syncTicketOrder } from "../services/help-desk-orders.server";
 import { returnLabelFile } from "../services/help-desk-return.server";
 import { shipStationBlocksEdit } from "../services/help-desk-edit.server";
@@ -18,7 +18,8 @@ import { queueTicketScans } from "../services/image-scan/scan.server";
 import { blocked, clear, clientKey, hit } from "../services/rate-limit.server";
 import { addressDetails, suggestAddresses } from "../services/help-desk-places.server";
 import { answerPage, ensureArticles, listArticles, searchAnswers, recordSearch, voteArticle } from "../services/help-desk-articles.server";
-import { renderArticlePage, renderMissingArticle } from "../services/help-desk-article-page";
+import { renderArticlePage, renderMissingArticle, renderSearchPage } from "../services/help-desk-article-page";
+import { selfCancelOrder, selfChangeAddress, selfEditOrder, selfServiceOptions, type SelfEdit, type SelfServiceResult } from "../services/help-desk-selfserve.server";
 import { articleCollections, currentAction } from "../services/help-desk-articles";
 import { answerNewRequest, assistantTurn } from "../services/help-desk-assistant.server";
 import { clearTyping, markTyping, typingState } from "../services/help-desk-typing.server";
@@ -31,7 +32,7 @@ const MINUTE = 60_000;
 // Customer-visible message kinds; internal notes and the activity log stay private.
 const PUBLIC_KINDS = ["customer", "reply", "bot"];
 // What the request page reads: those, and where the customer cleared their chat.
-const PAGE_MESSAGES = { OR: [{ kind: { in: PUBLIC_KINDS } }, { kind: "event", body: CHAT_CLEARED }] };
+const PAGE_MESSAGES = { OR: [{ kind: { in: PUBLIC_KINDS } }, { kind: "event", body: { in: CHAT_RESETS } }] };
 
 // Records that the storefront form loaded, at most every 10 minutes, so the
 // admin can tell whether it's live on the store.
@@ -70,6 +71,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
   if (params.get("answers") !== null) return answers(shop, admin, params.get("answers") || "", clientKey(request, shop), params.get("deep") === "1");
   // One answer on a page of its own, opened from the search.
   if (params.get("article") !== null) return articlePage(shop, admin, params, clientKey(request, shop));
+  // Everything a search found, on a page like an article's (searched from an article or results page).
+  if (params.get("search") !== null) return searchPage(shop, admin, params, clientKey(request, shop));
   // Self-service order tracking from the form: answered without a ticket.
   if (params.get("track")) return track(admin, params.get("order") || "", params.get("email") || "", clientKey(request, shop));
   // Shipping Times: rates and delivery times for a destination, and optionally the customer's own order.
@@ -92,6 +95,14 @@ export async function loader({ request }: LoaderFunctionArgs) {
   if (token !== null && params.get("typing")) return customerTyping(shop, token, clientKey(request, shop));
   // The return label staff sent, downloaded from the request page.
   if (token !== null && params.get("label")) return returnLabel(shop, token, clientKey(request, shop));
+  // Self-service in the chat: what the customer can still change on their order.
+  if (token !== null && params.get("selfserve")) {
+    if (!hit(`selfserve|${clientKey(request, shop)}`, 20, MINUTE)) return tooMany();
+    return json(await selfServiceOptions(db, admin, shop, token).catch((error) => {
+      console.error(`Help Desk could not load self-service options for ${shop}:`, error);
+      return { available: false, reason: "We couldn't load your order just now. Please try again.", order: null };
+    }), 200, privateHeaders);
+  }
   // live: the open page's own refresh, just the request's HTML without the theme around it.
   if (token !== null) return trackingPage(shop, admin, token, {}, params.get("live") === "1");
 
@@ -135,6 +146,24 @@ async function articlePage(shop: string, admin: Parameters<typeof lookupTracking
   if (!found) return liquid(renderMissingArticle(home, query), 404);
   void recordSearch(db, shop, query || found.answer.question, found.answer.source === "article" ? "faq" : "shopify", found.answer.source === "article" ? found.answer.id : undefined).catch(() => undefined);
   return liquid(renderArticlePage(found.answer, { home, endpoint: "/apps/help-desk", related: found.related, popular: found.popular, query }));
+}
+
+// A search's results on a page of their own. Recorded for the team, as on the form.
+async function searchPage(shop: string, admin: Parameters<typeof lookupTracking>[0] | undefined, params: URLSearchParams, client: string) {
+  const home = homePath(params.get("from"));
+  const query = (params.get("search") || "").replace(/\s+/g, " ").trim().slice(0, 300);
+  // Nothing to search for: back to the Help Desk page (a path on this store only).
+  if (query.length < 2) return new Response(null, { status: 302, headers: { Location: home } });
+  if (!hit(`answers|${client}`, 90, MINUTE)) return liquid(renderSearchPage([], { home, endpoint: "/apps/help-desk", query, popular: [] }), 429);
+  const deep = hit(`answers-ai|${client}`, 20, MINUTE);
+  const [found, articles] = await Promise.all([
+    searchAnswers(db, admin, shop, query, { deep }).catch((error) => { console.error(`Help Desk search page failed for ${shop}:`, error); return null; }),
+    listArticles(db, shop).catch(() => []),
+  ]);
+  const popular = [...articles].sort((a, b) => b.helpful - a.helpful).slice(0, 5).map(({ id, question }) => ({ id, question }));
+  const results = found?.results.slice(0, 10) ?? [];
+  void recordSearch(db, shop, query, found?.exact ? (results[0]?.source === "article" ? "faq" : "shopify") : "none", found?.exact && results[0]?.source === "article" ? results[0].id : undefined).catch(() => undefined);
+  return liquid(renderSearchPage(results, { home, endpoint: "/apps/help-desk", query, popular, correctedTo: found?.correctedTo, related: found?.related }));
 }
 
 // Answers for what the customer typed. Asked as they type, so it's quick and
@@ -188,7 +217,9 @@ export async function action({ request }: ActionFunctionArgs) {
           clearTyping(result.ticketId, "customer");
           // The assistant answers first; the team is emailed when it hands over
           // (or already has the chat), not for every question it answered.
-          const turn = await (text("person") ? assistantTurn(db, admin, shop, result.ticketId, "I'd like to talk to a person.") : assistantTurn(db, admin, shop, result.ticketId, body)).catch((error) => {
+          // "Talk to a person" with a question typed: the assistant tries the question first.
+          const asked = text("person") ? `${text("body").trim() ? `${body}\n\n` : ""}I'd like to talk to a person.` : body;
+          const turn = await assistantTurn(db, admin, shop, result.ticketId, asked).catch((error) => {
             console.error(`Help Desk assistant failed on ticket ${result.ticketId}:`, error);
             return null;
           });
@@ -203,6 +234,40 @@ export async function action({ request }: ActionFunctionArgs) {
       }
     }
     // Lost the link? Ticket number plus the email it was opened with finds it.
+    // Self-service in the chat: change the address, cancel, or change the items
+    // of an order still at the warehouse. The outcome is said in the chat by the assistant.
+    case "self-address":
+    case "self-cancel":
+    case "self-edit": {
+      const token = text("token");
+      if (!hit(`selfserve-do|${client}`, 6, MINUTE)) return tooMany();
+      const intent = form.get("intent");
+      const preview = text("preview") === "1";
+      let result: SelfServiceResult;
+      try {
+        if (intent === "self-address") {
+          result = await selfChangeAddress(db, admin, shop, token, {
+            name: text("name"), address1: text("address1"), address2: text("address2"), city: text("city"),
+            province: text("province"), zip: text("zip"), country: text("country"), phone: text("phone"),
+          });
+        } else if (intent === "self-cancel") {
+          result = await selfCancelOrder(db, admin, shop, token, text("reason"));
+        } else {
+          let lines: SelfEdit["lines"] = [];
+          try { lines = (JSON.parse(text("lines") || "[]") as SelfEdit["lines"]).filter((line) => line && typeof line.lineItemId === "string"); } catch { lines = []; }
+          result = await selfEditOrder(db, admin, shop, token, { lines }, preview);
+        }
+      } catch (error) {
+        console.error(`Help Desk self-service failed for ${shop}:`, error);
+        result = { ok: false, message: "Something went wrong. Please try again, or ask our team here." };
+      }
+      // The assistant says how it went, in the chat (not for a preview or a form error to fix).
+      if (!preview && !result.errors) {
+        const ticket = /^[a-f0-9]{48}$/.test(token) ? await db.helpDeskTicket.findFirst({ where: { shop, accessToken: token }, select: { id: true } }) : null;
+        if (ticket && result.message) await db.helpDeskMessage.create({ data: { ticketId: ticket.id, kind: "bot", author: "Assistant", body: result.message } });
+      }
+      return json(result, 200, privateHeaders);
+    }
     case "lookup": {
       const key = `lookup-miss|${client}`;
       if (blocked(key, 5) || !hit(`lookup|${client}`, 10, MINUTE)) return lookupPage({ error: "Too many attempts. Please try again in 15 minutes." }, 429);

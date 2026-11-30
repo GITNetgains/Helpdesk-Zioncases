@@ -2,7 +2,7 @@ import type { LoaderFunctionArgs } from "react-router";
 import { useLoaderData, useNavigate } from "react-router";
 import { adminContext, helpDeskAction, loadOverview } from "../services/help-desk-admin.server";
 import { DASHBOARD_RANGES } from "../services/help-desk-dashboard";
-import { categoryNames, teamFor } from "../services/help-desk-taxonomy";
+import { categoryKeys, causeTeam, taxonomyLabel, type Taxonomy } from "../services/help-desk-taxonomy";
 import { SetupChecklist } from "../components/HelpDeskUi";
 import { BarList, hoursLabel, KpiCard, TrendChart } from "../components/HelpDeskDashboard";
 import { Card, duration, HelpDeskNavigation, inboxHref, setupSteps, ticketHref, useLiveRefresh } from "../components/help-desk/shared";
@@ -17,10 +17,21 @@ type OverviewData = ReturnType<typeof useLoaderData<typeof loader>>;
 // The Help Desk dashboard, like Shopify's analytics: the period's numbers
 // against the one before, trends per day, and what needs someone now.
 // Root causes added up by the team that can prevent them.
-function byTeam(items: { label: string; value: number }[]) {
+function byTeam(items: { label: string; value: number }[], taxonomy: Taxonomy) {
   const counts = new Map<string, number>();
-  for (const item of items) counts.set(teamFor(item.label) || "Support", (counts.get(teamFor(item.label) || "Support") ?? 0) + item.value);
+  for (const item of items) counts.set(causeTeam(taxonomy, item.label) || "Support", (counts.get(causeTeam(taxonomy, item.label) || "Support") ?? 0) + item.value);
   return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value }));
+}
+
+// The dashboard counts stored keys; the team sees each by its name (Settings › Categories).
+function named(items: { label: string; value: number }[], taxonomy: Taxonomy, kind: "category" | "rootCause" | "resolution") {
+  return items.map((item) => ({ ...item, key: item.label, label: taxonomyLabel(taxonomy, kind, item.label) }));
+}
+function namedIssues(items: { label: string; value: number }[], taxonomy: Taxonomy) {
+  return items.map((item) => {
+    const [category, subcategory = ""] = item.label.split(" › ");
+    return { ...item, key: item.label, label: `${taxonomyLabel(taxonomy, "category", category)} › ${taxonomyLabel(taxonomy, "subcategory", subcategory, category)}` };
+  });
 }
 
 function HelpDeskOverview({ screen }: { screen: OverviewData }) {
@@ -84,25 +95,25 @@ function HelpDeskOverview({ screen }: { screen: OverviewData }) {
             </div>}
         </Card>
         <Card title="Tickets by category">
-          <BarList items={dashboard.categories} empty="No new tickets in this period." share limit={8}
-            onSelect={(category) => { if (categoryNames.includes(category)) go({ category, view: "all" }); }} />
+          <BarList items={named(dashboard.categories, screen.taxonomy, "category")} empty="No new tickets in this period." share limit={8}
+            onSelect={(category) => { if (categoryKeys(screen.taxonomy, true).includes(category)) go({ category, view: "all" }); }} />
         </Card>
         <Card title="Top issues">
-          <BarList items={dashboard.issues} empty="No sub-categories set in this period." share color="#EB6834" limit={8}
+          <BarList items={namedIssues(dashboard.issues, screen.taxonomy)} empty="No sub-categories set in this period." share color="#EB6834" limit={8}
             onSelect={(label) => { const [category, subcategory] = label.split(" › "); go({ category, subcategory, view: "all" }); }} />
         </Card>
         <Card title="Root causes">
-          <BarList items={dashboard.rootCauses} empty="Set a root cause on tickets to see why problems happen." share color="#B3261E" limit={8}
+          <BarList items={named(dashboard.rootCauses, screen.taxonomy, "rootCause")} empty="Set a root cause on tickets to see why problems happen." share color="#B3261E" limit={8}
             onSelect={(rootCause) => go({ rootCause, view: "all" })} />
         </Card>
         <Card title="Delivery & damage by carrier">
           <BarList items={dashboard.carriers} empty="Carriers appear here once tickets with a shipped order come in." share color="#334FB4" limit={6} />
         </Card>
         <Card title="Who can fix it" action={<s-link href="/app/help-desk/settings/categories">How this works</s-link>}>
-          <BarList items={byTeam(dashboard.rootCauses)} empty="Set root causes on tickets to see which team can prevent them." share color="#6B7FD7" />
+          <BarList items={byTeam(dashboard.rootCauses, screen.taxonomy)} empty="Set root causes on tickets to see which team can prevent them." share color="#6B7FD7" />
         </Card>
         <Card title="How tickets were resolved">
-          <BarList items={dashboard.resolutions} empty="No tickets resolved in this period." share color="#2E7D32" limit={8} />
+          <BarList items={named(dashboard.resolutions, screen.taxonomy, "resolution")} empty="No tickets resolved in this period." share color="#2E7D32" limit={8} />
           {dashboard.unclassifiedResolved > 0 && <s-text color="subdued">{dashboard.unclassifiedResolved} resolved ticket{dashboard.unclassifiedResolved === 1 ? " has" : "s have"} no resolution recorded.</s-text>}
         </Card>
         <Card title="Open tickets by person">

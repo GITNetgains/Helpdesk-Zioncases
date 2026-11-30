@@ -96,6 +96,9 @@ const GIFTCARD = "How do gift cards work?";
 
 const LIFESPAN = "How do I make my case last, and is it good for long-term storage?";
 const EMBROIDER = "Can you embroider a name or logo on a backpack?";
+const FORGOT = "I forgot to use my discount code";
+const PRICE = "The price dropped after I ordered. Can I get the sale price?";
+const TRACKCANCEL = "My tracking says the shipment was cancelled";
 
 const any = (...questions: string[]) => questions.join(" | ");
 
@@ -454,7 +457,12 @@ export const cases: [string, string][] = [
   ["how to set up", ASSEMBLE], ["how do i install risers", ASSEMBLE], ["display tips", DISPLAY], ["how to arrange cards", DISPLAY],
   // ---- Discount
   ["promo code", DISCOUNT], ["coupon not working", DISCOUNT], ["discount", DISCOUNT], ["code invalid", DISCOUNT], ["discount code expired", DISCOUNT], ["coupon", DISCOUNT],
-  ["forgot to use my discount code", DISCOUNT],
+  ["forgot to use my discount code", any(FORGOT, DISCOUNT)],
+  // ---- Forgot a code, a sale after ordering, tracking says cancelled (the TechZion helpdesk sheet)
+  ["forgot welcome10", FORGOT], ["forgot to apply the code", FORGOT], ["can you apply my code to my order", FORGOT], ["military discount after ordering", FORGOT],
+  ["price adjustment", PRICE], ["black friday price", PRICE], ["it went on sale after i ordered", PRICE], ["price match", PRICE], ["refund the difference", PRICE],
+  ["store credit for the sale", PRICE], ["i paid full price", PRICE],
+  ["tracking says cancelled", TRACKCANCEL], ["ups says shipment cancelled", TRACKCANCEL], ["label voided", TRACKCANCEL], ["was my order cancelled", any(TRACKCANCEL, CANCEL)],
   // ---- Hold
   ["order on hold", HOLD], ["why on hold", HOLD], ["verification", HOLD], ["fraud check", HOLD],
   // ---- Protection / armorship

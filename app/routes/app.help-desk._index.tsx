@@ -3,7 +3,7 @@ import type { LoaderFunctionArgs } from "react-router";
 import { useFetcher, useLoaderData, useNavigate } from "react-router";
 import { priorities, ticketStatuses } from "../services/help-desk";
 import { adminContext, helpDeskAction, loadInbox } from "../services/help-desk-admin.server";
-import { categoryNames, defectTypes, isDefectType, rootCauses, subcategoriesOf, type DefectType } from "../services/help-desk-taxonomy";
+import { defectTypes, isDefectType, subcategoryItems, taxonomyLabel, taxonomyOptions, type DefectType, type Taxonomy } from "../services/help-desk-taxonomy";
 import { PAGE_SIZE, PERIODS, SORTS, TOPICS, VIEWS, type View } from "../services/help-desk-views";
 import { StatTile, TONES } from "../components/HelpDeskUi";
 import { AddressBadge, EditBadge, QuoteBadge, ReplacementBadge, ReturnBadge, ago, CancelBadge, DeleteConfirm, duration, HelpDeskNavigation, PriorityBadge, setupSteps, StatusBadge, ticketHref, useInboxLink, useLiveRefresh, useResultToast } from "../components/help-desk/shared";
@@ -24,7 +24,7 @@ export const action = helpDeskAction;
 
 type InboxData = ReturnType<typeof useLoaderData<typeof loader>>;
 
-function BulkBar({ ids, team, onDone }: { ids: string[]; team: string[]; onDone: () => void }) {
+function BulkBar({ ids, team, taxonomy, onDone }: { ids: string[]; team: string[]; taxonomy: Taxonomy; onDone: () => void }) {
   const fetcher = useFetcher<typeof action>();
   const [confirming, setConfirming] = useState(false);
   const deleting = useRef(false);
@@ -59,7 +59,7 @@ function BulkBar({ ids, team, onDone }: { ids: string[]; team: string[]; onDone:
       </s-select>
       <s-select label="Set category" value="" disabled={busy} onChange={(event) => { if (event.currentTarget.value) apply({ category: event.currentTarget.value }); }}>
         <s-option value="">Set category</s-option>
-        {categoryNames.map((value) => <s-option key={value} value={value}>{value}</s-option>)}
+        {taxonomyOptions(taxonomy.categories).map(({ value, label }) => <s-option key={value} value={value}>{label}</s-option>)}
       </s-select>
       {team.length > 0 && <s-select label="Assign to" value="" disabled={busy} onChange={(event) => {
         const value = event.currentTarget.value;
@@ -104,7 +104,8 @@ function ViewTabs({ current, counts, onSelect }: { current: View; counts: Record
 }
 
 function TicketList({ screen }: { screen: InboxData }) {
-  const { tickets, count, page, views, filters, team, metrics } = screen;
+  const { tickets, count, page, views, filters, team, metrics, taxonomy } = screen;
+  const label = (kind: "category" | "subcategory" | "rootCause", key: string, category = "") => taxonomyLabel(taxonomy, kind, key, category);
   const listLink = useInboxLink();
   const navigate = useNavigate();
   const [search, setSearch] = useState(filters.q);
@@ -115,8 +116,8 @@ function TicketList({ screen }: { screen: InboxData }) {
   const activeFilters = [
     filters.topic && { key: "topic", label: filters.topic },
     filters.priority && { key: "priority", label: `${filters.priority} priority` },
-    filters.category && { key: "category", label: filters.subcategory ? `${filters.category} › ${filters.subcategory}` : filters.category },
-    filters.rootCause && { key: "rootCause", label: `Cause: ${filters.rootCause}` },
+    filters.category && { key: "category", label: filters.subcategory ? `${label("category", filters.category)} › ${label("subcategory", filters.subcategory, filters.category)}` : label("category", filters.category) },
+    filters.rootCause && { key: "rootCause", label: `Cause: ${label("rootCause", filters.rootCause)}` },
     defects.length > 0 && { key: "defect", label: defects.map((type) => defectTypes[type].label).join(" or ") },
     filters.assignee && { key: "assignee", label: `Assigned to ${filters.assignee}` },
     filters.period && { key: "period", label: `Created: ${PERIODS[filters.period as keyof typeof PERIODS] ?? filters.period}` },
@@ -184,11 +185,11 @@ function TicketList({ screen }: { screen: InboxData }) {
               </s-select>
               <s-select label="Category" value={filters.category} onChange={(event) => navigate(listLink({ category: event.currentTarget.value ?? "", subcategory: "" }))}>
                 <s-option value="">All categories</s-option>
-                {categoryNames.map((value) => <s-option key={value} value={value}>{value}</s-option>)}
+                {taxonomyOptions(taxonomy.categories, filters.category).map(({ value, label: name }) => <s-option key={value} value={value}>{name}</s-option>)}
               </s-select>
               {filters.category && <s-select label="Sub-category" value={filters.subcategory} onChange={(event) => navigate(listLink({ subcategory: event.currentTarget.value ?? "" }))}>
                 <s-option value="">All sub-categories</s-option>
-                {subcategoriesOf(filters.category).map((value) => <s-option key={value} value={value}>{value}</s-option>)}
+                {taxonomyOptions(subcategoryItems(taxonomy, filters.category), filters.subcategory).map(({ value, label: name }) => <s-option key={value} value={value}>{name}</s-option>)}
               </s-select>}
               <s-stack gap="small-200">
                 <s-text type="strong">Defect type</s-text>
@@ -196,7 +197,7 @@ function TicketList({ screen }: { screen: InboxData }) {
               </s-stack>
               <s-select label="Root cause" value={filters.rootCause} onChange={(event) => navigate(listLink({ rootCause: event.currentTarget.value ?? "" }))}>
                 <s-option value="">Any root cause</s-option>
-                {rootCauses.map((value) => <s-option key={value} value={value}>{value}</s-option>)}
+                {taxonomyOptions(taxonomy.rootCauses, filters.rootCause).map(({ value, label: name }) => <s-option key={value} value={value}>{name}</s-option>)}
               </s-select>
               <s-select label="Priority" value={filters.priority} onChange={(event) => navigate(listLink({ priority: event.currentTarget.value ?? "" }))}>
                 <s-option value="">Any priority</s-option>
@@ -219,7 +220,7 @@ function TicketList({ screen }: { screen: InboxData }) {
           </s-stack>}
       </div>
 
-      {selected.length > 0 && <BulkBar ids={selected} team={team} onDone={clearSelection} />}
+      {selected.length > 0 && <BulkBar ids={selected} team={team} taxonomy={taxonomy} onDone={clearSelection} />}
 
       {tickets.length === 0 ? (
         <div className="hd-inbox-empty">
@@ -293,8 +294,8 @@ function TicketList({ screen }: { screen: InboxData }) {
                 <s-table-cell>
                   {/* Laid out like the Customer cell: the category, then the subcategory under it. */}
                   {ticket.category ? <s-stack gap="none">
-                    <s-text type="strong">{ticket.category}</s-text>
-                    {ticket.subcategory && <s-text color="subdued">{ticket.subcategory}</s-text>}
+                    <s-text type="strong">{label("category", ticket.category)}</s-text>
+                    {ticket.subcategory && <s-text color="subdued">{label("subcategory", ticket.subcategory, ticket.category)}</s-text>}
                   </s-stack> : <s-text color="subdued">Uncategorized</s-text>}
                 </s-table-cell>
               </s-table-row>
