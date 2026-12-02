@@ -915,7 +915,7 @@ function ShippingTimes({ shipping }: { shipping: SettingsData["shipping"] }) {
       status={!shipping.access ? "Permission needed" : setup ? `${rateList.length} ${rateList.length === 1 ? "rate" : "rates"} from Shopify` : "Shopify unavailable"}
       statusTone={!shipping.access ? "warning" : setup ? "success" : "warning"} />
     {!shipping.access && <s-banner tone="warning" heading="Allow the app to read your shipping settings">
-      Shipping times use the zones and rates in Settings › Shipping and delivery. Open the app again from Shopify admin and approve the new &ldquo;shipping&rdquo; permission when Shopify asks. Until then, customers can still send a question.
+      Shipping times use the shipping rates in Settings › Shipping and delivery (or in Settings › Markets, once your store uses market-driven shipping). Open the app again from Shopify admin and approve the new &ldquo;shipping&rdquo; and &ldquo;markets&rdquo; permissions when Shopify asks. Until then, customers can still send a question.
     </s-banner>}
     {shipping.access && !setup && <s-banner tone="warning">Shopify couldn&apos;t be reached just now. Reload the page to try again.</s-banner>}
 

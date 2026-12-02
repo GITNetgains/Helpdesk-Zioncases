@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
+import { ApiVersion } from "@shopify/shopify-app-react-router/server";
 import { addressBlockers, addressChangeChecks, addressCheckOrder, addressLines, addressProblems, MAX_MESSAGE_LENGTH, sameAddress, shipStationCheck, type AddressStatus, type ShippingAddress } from "./help-desk";
 import { updateTickets } from "./help-desk.server";
 import { findOrderPatiently } from "./help-desk-orders.server";
@@ -12,18 +13,60 @@ import { shipStationAccount, shipStationStatus, updateShipStationAddress } from 
 // been bought there), or reject the request with a reason.
 // Each decision is logged, shown on the customer's request page and emailed.
 
-type AdminClient = { graphql: (query: string, options?: { variables?: Record<string, unknown> }) => Promise<Response> };
+type AdminClient = { graphql: (query: string, options?: { variables?: Record<string, unknown>; apiVersion?: ApiVersion }) => Promise<Response> };
 // warning: the address changed in Shopify, but staff still have something to do.
 export type AddressResult = { errors: Record<string, string>; addressStatus?: AddressStatus; warning?: string };
 
+// From API version 2026-10, changing an unfulfilled order's shipping address
+// with orderUpdate recalculates its taxes for the new destination (Shopify
+// deprecated the old behaviour, which kept the original tax lines). The change
+// can leave a paid order with a balance: the customer owes more, or is owed a
+// refund. The balance is read before and after so staff are told what to do.
+const ADDRESS_API_VERSION = ApiVersion.October26;
+const MONEY = "shopMoney { amount currencyCode }";
+const BALANCE_FIELDS = `totalTaxSet { ${MONEY} } totalOutstandingSet { ${MONEY} }`;
+const BALANCE_QUERY = `#graphql
+  query HelpDeskOrderBalance($id: ID!) {
+    order(id: $id) { id ${BALANCE_FIELDS} }
+  }
+`;
 const UPDATE_MUTATION = `#graphql
   mutation HelpDeskUpdateAddress($input: OrderInput!) {
     orderUpdate(input: $input) {
-      order { id }
+      order { id ${BALANCE_FIELDS} }
       userErrors { field message }
     }
   }
 `;
+type Money = { amount: string; currencyCode: string };
+type Balance = { tax: Money; outstanding: Money };
+const readBalance = (order: unknown): Balance | null => {
+  const node = order as { totalTaxSet?: { shopMoney?: Money } | null; totalOutstandingSet?: { shopMoney?: Money } | null } | null | undefined;
+  const tax = node?.totalTaxSet?.shopMoney;
+  const outstanding = node?.totalOutstandingSet?.shopMoney;
+  return tax && outstanding ? { tax, outstanding } : null;
+};
+const formatMoney = (amount: number, currency: string) => new Intl.NumberFormat("en", { style: "currency", currency: currency || "USD" }).format(amount);
+
+// What staff must do after Shopify recalculated the taxes, or "" when nothing changed.
+export function balanceWarning(before: Balance | null, after: Balance | null): string {
+  if (!before || !after) return "";
+  const taxBefore = Number(before.tax.amount);
+  const taxAfter = Number(after.tax.amount);
+  const owedBefore = Number(before.outstanding.amount);
+  const owedAfter = Number(after.outstanding.amount);
+  const currency = after.outstanding.currencyCode;
+  const taxChanged = Math.abs(taxAfter - taxBefore) >= 0.005;
+  const balanceChanged = Math.abs(owedAfter - owedBefore) >= 0.005;
+  if (!taxChanged && !balanceChanged) return "";
+  const tax = taxChanged ? `Shopify recalculated the taxes for the new address: ${formatMoney(taxBefore, before.tax.currencyCode)} → ${formatMoney(taxAfter, after.tax.currencyCode)}.` : "";
+  const balance = owedAfter > 0.005
+    ? ` The customer now owes ${formatMoney(owedAfter, currency)}. Send an invoice or mark it as paid from the order in Shopify.`
+    : owedAfter < -0.005
+      ? ` The customer is owed ${formatMoney(-owedAfter, currency)}. Refund the difference from the order in Shopify.`
+      : "";
+  return `${tax}${balance}`.trim();
+}
 const NO_ACCESS = "The app isn't allowed to edit orders yet. Open the app again and approve the updated permissions.";
 const DECIDED = "This request has already been decided. Reload the page to see where it stands.";
 
@@ -104,11 +147,20 @@ export async function updateAddressInShopify(
   }
 
   const [firstName, ...rest] = address.name.split(/\s+/);
+  const orderGid = `gid://shopify/Order/${order!.id}`;
+  // The balance before the change; if it can't be read the update still goes ahead.
+  let before: Balance | null = null;
+  try {
+    const json = await (await admin.graphql(BALANCE_QUERY, { variables: { id: orderGid }, apiVersion: ADDRESS_API_VERSION })).json();
+    before = readBalance(json.data?.order);
+  } catch { /* checked after the update instead */ }
+  let after: Balance | null = null;
   try {
     const response = await admin.graphql(UPDATE_MUTATION, {
+      apiVersion: ADDRESS_API_VERSION,
       variables: {
         input: {
-          id: `gid://shopify/Order/${order!.id}`,
+          id: orderGid,
           shippingAddress: {
             firstName, lastName: rest.join(" ") || firstName, address1: address.address1, address2: address.address2 || null, city: address.city,
             provinceCode: address.province || null, zip: address.zip, countryCode: address.country, phone: address.phone || null,
@@ -123,6 +175,7 @@ export async function updateAddressInShopify(
       return { errors: { form: /access|denied|scope/i.test(JSON.stringify(json.errors ?? "")) ? NO_ACCESS : "Shopify couldn't update the address. Please try again." } };
     }
     if (result.userErrors.length) return { errors: { form: `Shopify didn't accept this address: ${result.userErrors.map((error) => error.message).join(" ")}` } };
+    after = readBalance(result.order);
   } catch (error) {
     const text = `${error instanceof Error ? error.message : ""} ${JSON.stringify((error as { body?: unknown })?.body ?? "")}`;
     console.error("Help Desk could not update a shipping address in Shopify:", text);
@@ -146,6 +199,9 @@ export async function updateAddressInShopify(
   const result = await decide(db, shop, id, "Updated", ["Pending", "Rejected"], {
     note, author, applied: address, event: `Shipping address of ${order!.name} updated in Shopify${synced} to ${addressLines(address).join(", ")} (was ${previous})`,
   }, admin);
+  const taxes = balanceWarning(before, after);
+  if (taxes && result.addressStatus) await db.helpDeskMessage.create({ data: { ticketId: id, kind: "note", author: "Help Desk", body: taxes } });
   if (warning && result.addressStatus) await db.helpDeskMessage.create({ data: { ticketId: id, kind: "note", author: "Help Desk", body: warning } });
-  return warning && result.addressStatus ? { ...result, warning } : result;
+  const warnings = [warning, taxes].filter(Boolean).join(" ");
+  return warnings && result.addressStatus ? { ...result, warning: warnings } : result;
 }

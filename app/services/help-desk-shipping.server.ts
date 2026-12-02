@@ -1,7 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { forget, memo } from "./memo.server";
 import { findOrder } from "./help-desk-orders.server";
-import { flatRatesFor, markedUp, orderShipping, quotedAnswer, readShippingSettings, readShipStationRates, shippingAnswer, shipStationRatesReady, toOunces, type OrderShipping, type ShippingAnswer, type ShippingSetup, type ShippingZone } from "./help-desk-shipping";
+import { flatRatesFor, markedUp, orderShipping, quotedAnswer, readShippingSettings, readShipStationRates, shippingAnswer, shipStationRatesReady, toOunces, type OrderShipping, type ShippingAnswer, type ShippingRate, type ShippingSetup, type ShippingZone } from "./help-desk-shipping";
 import { listShipStationCarriers, shipStationRates } from "./help-desk-shipstation.server";
 
 type AdminClient = { graphql: (query: string, options?: { variables?: Record<string, unknown> }) => Promise<Response> };
@@ -81,22 +81,216 @@ export function shapeSetup(data: {
   return { home: data.shop?.shopAddress?.countryCodeV2 || "", currency, processingTime: data.deliveryPromiseSettings?.processingTime ?? null, zones };
 }
 
-// null: the app hasn't been granted read_shipping yet; undefined: Shopify couldn't be asked.
+// ---------- Market-driven shipping ----------
+// Shops on market-driven shipping keep their shipping options in each market
+// (Settings › Markets), not in delivery profiles: Shopify ignores the merchant's
+// delivery profiles at checkout for them, and reading those would give stale
+// rates. shop.features.marketDrivenShipping says which model the shop is on.
+// Reading markets needs the read_markets scope.
+
+const SHOP_QUERY = `#graphql
+  query HelpDeskShippingModel {
+    shop { currencyCode shopAddress { countryCodeV2 } features { marketDrivenShipping } }
+    deliveryPromiseSettings { processingTime }
+  }
+`;
+const MARKETS_QUERY = `#graphql
+  query HelpDeskMarkets {
+    markets(first: 20, type: REGION) { nodes { id name status parentMarkets(first: 1) { nodes { id } } } }
+  }
+`;
+// One market at a time keeps each query well under Shopify's cost limit.
+const MONEY = "amount currencyCode";
+const MARKET_QUERY = `#graphql
+  query HelpDeskMarketShipping($id: ID!) {
+    market(id: $id) {
+      conditions {
+        regionsCondition {
+          applicationLevel
+          regions(first: 100) { nodes { __typename ... on MarketRegionCountry { code } ... on MarketRegionSubdivision { code country { code } } } }
+        }
+      }
+      delivery {
+        shipping {
+          isEnabled
+          optionDefinitions(first: 10) {
+            nodes {
+              __typename isActive currency description freeDeliveryMinimumValue { ${MONEY} }
+              ... on DeliveryFlatRateOptionDefinition { name rateGroups(first: 5) { nodes { rate { price { ${MONEY} } } } } }
+              ... on DeliveryWeightBasedOptionDefinition {
+                name rateGroups(first: 3) { nodes { rates(first: 10) { nodes { minWeight { value unit } maxWeight { value unit } price { ${MONEY} } } } } }
+              }
+              ... on DeliveryValueBasedOptionDefinition {
+                name rateGroups(first: 3) { nodes { rates(first: 10) { nodes { minValue { amount } maxValue { amount } price { ${MONEY} } } } } }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`;
+
+type Price = { amount: string; currencyCode: string };
+type OptionNode = {
+  __typename: string; isActive: boolean; currency: string; description: string | null; name?: string;
+  freeDeliveryMinimumValue: Price | null;
+  rateGroups?: { nodes: {
+    rate?: { price: Price };
+    rates?: { nodes: { minWeight?: { value: number; unit: string }; maxWeight?: { value: number; unit: string } | null; minValue?: { amount: string }; maxValue?: { amount: string } | null; price: Price }[] };
+  }[] } | null;
+};
+export type MarketNode = {
+  conditions: { regionsCondition: { applicationLevel: string | null; regions: { nodes: { __typename: string; code: string; country?: { code: string } }[] } } | null } | null;
+  delivery: { shipping: { isEnabled: boolean; optionDefinitions: { nodes: OptionNode[] } } | null };
+};
+
+// A market's shipping options as the zone-and-rate shape the rest of the Help
+// Desk uses. A carrier-calculated option has no price to show here (Shopify's
+// checkout quote covers it), so it's listed as calculated at checkout.
+export function marketRates(options: OptionNode[], currency: string): ShippingRate[] {
+  const rates: ShippingRate[] = [];
+  const base = { minTotal: null, maxTotal: null, byWeight: false, minWeightOz: null, maxWeightOz: null };
+  for (const option of options.filter((entry) => entry.isActive)) {
+    const name = option.name || option.description || "Calculated at checkout";
+    const description = option.name ? option.description || "" : "";
+    const money = (price: Price) => ({ price: Number(price.amount), currency: price.currencyCode || option.currency || currency });
+    const free = option.freeDeliveryMinimumValue ? Number(option.freeDeliveryMinimumValue.amount) : null;
+    const groups = option.rateGroups?.nodes ?? [];
+    if (option.__typename === "DeliveryFlatRateOptionDefinition") {
+      for (const group of groups) if (group.rate) rates.push({ ...base, name, description, ...money(group.rate.price) });
+    } else if (option.__typename === "DeliveryWeightBasedOptionDefinition") {
+      for (const rate of groups.flatMap((group) => group.rates?.nodes ?? [])) {
+        rates.push({
+          ...base, name, description, ...money(rate.price), byWeight: true,
+          // A limit of 0 (or an unknown unit) limits nothing.
+          minWeightOz: rate.minWeight ? toOunces(Number(rate.minWeight.value), rate.minWeight.unit) || null : null,
+          maxWeightOz: rate.maxWeight ? toOunces(Number(rate.maxWeight.value), rate.maxWeight.unit) || null : null,
+        });
+      }
+    } else if (option.__typename === "DeliveryValueBasedOptionDefinition") {
+      for (const rate of groups.flatMap((group) => group.rates?.nodes ?? [])) {
+        rates.push({
+          ...base, name, description, ...money(rate.price),
+          minTotal: rate.minValue && Number(rate.minValue.amount) > 0 ? Number(rate.minValue.amount) : null,
+          maxTotal: rate.maxValue ? Number(rate.maxValue.amount) : null,
+        });
+      }
+    } else {
+      rates.push({ ...base, name, description, price: null, currency: option.currency || currency });
+    }
+    // Free over a cart value: offered as its own free rate from that total.
+    if (free !== null && option.__typename !== "DeliveryCarrierCalculatedOptionDefinition") {
+      rates.push({ ...base, name, description, price: 0, currency: option.currency || currency, minTotal: free });
+    }
+  }
+  return rates;
+}
+
+// A market's regions as the countries (and states) it ships to. A market for
+// "all regions" works like a profile's "Rest of world".
+export function marketZone(name: string, market: MarketNode, options: OptionNode[], currency: string): ShippingZone {
+  const regions = market.conditions?.regionsCondition;
+  const countries = new Map<string, string[]>();
+  for (const region of regions?.regions.nodes ?? []) {
+    if (region.__typename === "MarketRegionCountry") {
+      if (!countries.has(region.code)) countries.set(region.code, []);
+    } else if (region.__typename === "MarketRegionSubdivision" && region.country?.code) {
+      const list = countries.get(region.country.code) ?? [];
+      // Subdivision codes may come as "US-CA" or "CA".
+      list.push(region.code.replace(/^[A-Z]{2}-/, ""));
+      countries.set(region.country.code, list);
+    }
+  }
+  return {
+    name, general: true,
+    countries: [...countries].map(([code, provinces]) => ({ code, provinces })),
+    restOfWorld: regions?.applicationLevel === "ALL",
+    rates: marketRates(options, currency),
+  };
+}
+
+async function loadMarketSetup(
+  admin: AdminClient, data: { shop?: { currencyCode?: string; shopAddress?: { countryCodeV2?: string | null } | null } | null; deliveryPromiseSettings?: { processingTime?: string | null } | null },
+): Promise<ShippingSetup | null | undefined> {
+  const currency = data.shop?.currencyCode || "USD";
+  const list = await (await admin.graphql(MARKETS_QUERY)).json();
+  if (!list.data?.markets) {
+    const text = JSON.stringify(list.errors ?? "");
+    console.error("Help Desk could not list the shop's markets:", text);
+    return NO_ACCESS.test(text) ? null : undefined;
+  }
+  type MarketItem = { id: string; name: string; status: string; parentMarkets: { nodes: { id: string }[] } };
+  const markets = (list.data.markets.nodes as MarketItem[]).filter((market) => market.status === "ACTIVE");
+  const loaded = new Map<string, MarketNode>();
+  // One after another, so a shop with many markets doesn't hit Shopify's rate limit.
+  for (const market of markets) {
+    const json = await (await admin.graphql(MARKET_QUERY, { variables: { id: market.id } })).json();
+    if (!json.data?.market) {
+      const text = JSON.stringify(json.errors ?? "");
+      console.error("Help Desk could not load a market's shipping from Shopify:", text);
+      if (/access denied|ACCESS_DENIED|read_markets/i.test(text)) return null;
+      continue;
+    }
+    loaded.set(market.id, json.data.market as MarketNode);
+  }
+  const zones: ShippingZone[] = [];
+  for (const market of markets) {
+    const node = loaded.get(market.id);
+    if (!node) continue;
+    // No shipping of its own: the market uses its parent's.
+    let shipping = node.delivery.shipping;
+    let parent: string | undefined = market.parentMarkets.nodes[0]?.id;
+    for (let depth = 0; !shipping && parent && depth < 5; depth++) {
+      const current: string = parent;
+      shipping = loaded.get(current)?.delivery.shipping ?? null;
+      parent = markets.find((entry) => entry.id === current)?.parentMarkets.nodes[0]?.id;
+    }
+    if (!shipping?.isEnabled) continue;
+    zones.push(marketZone(market.name, node, shipping.optionDefinitions.nodes, currency));
+  }
+  return { home: data.shop?.shopAddress?.countryCodeV2 || "", currency, processingTime: data.deliveryPromiseSettings?.processingTime ?? null, zones };
+}
+
+const NO_ACCESS = /access denied|ACCESS_DENIED|read_shipping|read_markets/i;
+const errorText = (error: unknown) => `${error instanceof Error ? error.message : ""} ${JSON.stringify((error as { body?: unknown })?.body ?? "")}`;
+
+// null: the app hasn't been granted read_shipping (or, on market-driven
+// shipping, read_markets) yet; undefined: Shopify couldn't be asked.
 // Shipping settings rarely change, so they're kept for 10 minutes.
 const setupKey = (shop: string) => `shipping|${shop}`;
 export function loadShippingSetup(admin: AdminClient | undefined, shop: string): Promise<ShippingSetup | null | undefined> {
   if (!admin) return Promise.resolve(undefined);
   return memo(setupKey(shop), 10 * 60_000, async () => {
+    // Which shipping model the shop is on. If markets can't be read (no
+    // read_markets yet), the shop is asked without them.
+    let model: { marketDriven: boolean; data: Record<string, unknown> } | null = null;
+    try {
+      const json = await (await admin.graphql(SHOP_QUERY)).json();
+      if (json.data?.shop) model = { marketDriven: Boolean(json.data.shop.features?.marketDrivenShipping), data: json.data };
+      else console.error("Help Desk could not read the shop's shipping model:", JSON.stringify(json.errors ?? ""));
+    } catch (error) {
+      console.error("Help Desk could not read the shop's shipping model:", errorText(error));
+    }
+    if (model?.marketDriven) {
+      try {
+        return await loadMarketSetup(admin, model.data as Parameters<typeof loadMarketSetup>[1]);
+      } catch (error) {
+        const text = errorText(error);
+        console.error("Help Desk could not load market shipping from Shopify:", text);
+        return NO_ACCESS.test(text) ? null : undefined;
+      }
+    }
     try {
       const json = await (await admin.graphql(SHIPPING_QUERY)).json();
       if (json.data?.deliveryProfiles) return shapeSetup(json.data);
       const text = JSON.stringify(json.errors ?? "");
       console.error("Help Desk could not load shipping settings from Shopify:", text);
-      return /access denied|ACCESS_DENIED|read_shipping/i.test(text) ? null : undefined;
+      return NO_ACCESS.test(text) ? null : undefined;
     } catch (error) {
-      const text = `${error instanceof Error ? error.message : ""} ${JSON.stringify((error as { body?: unknown })?.body ?? "")}`;
+      const text = errorText(error);
       console.error("Help Desk could not load shipping settings from Shopify:", text);
-      return /access denied|ACCESS_DENIED|read_shipping/i.test(text) ? null : undefined;
+      return NO_ACCESS.test(text) ? null : undefined;
     }
   });
 }

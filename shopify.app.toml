@@ -15,7 +15,9 @@ embedded = true
 # read_legal_policies, read_online_store_pages: the store's policies and pages
 # answer customers' searches on the form, next to the help articles.
 # read_inventory: products' weights, for live ShipStation shipping rates.
-scopes = "read_products,read_inventory,read_orders,write_orders,write_order_edits,read_shipping,write_draft_orders,write_app_proxy,read_legal_policies,read_online_store_pages"
+# read_shipping, read_markets: the store's shipping rates. Shops on
+# market-driven shipping keep them in their markets instead of delivery profiles.
+scopes = "read_products,read_inventory,read_orders,write_orders,write_order_edits,read_shipping,read_markets,write_draft_orders,write_app_proxy,read_legal_policies,read_online_store_pages"
 
 # Storefront Help Desk form, customer request page and ticket tracking links.
 # Customers reach it at https://<store>/apps/help-desk.
@@ -23,6 +25,19 @@ scopes = "read_products,read_inventory,read_orders,write_orders,write_order_edit
 url = "/help-desk"
 prefix = "apps"
 subpath = "help-desk"
+
+# What the storefront code (the Help Desk theme block and the app proxy pages)
+# loads from or sends requests to outside the store. Everything else goes
+# through the app proxy on the store's own domain (/apps/help-desk) or is
+# served by Shopify (theme extension assets, product images), so it isn't listed.
+# Address suggestions on the form are fetched in the browser from Photon
+# (OpenStreetMap) when no Google Places key is set; Google Places is called
+# from the app's server, not the storefront.
+# https://shopify.dev/docs/apps/build/security/storefront/declare-network-access
+[network_access]
+allowed_sources = [
+  "https://photon.komoot.io",
+]
 
 [webhooks]
 api_version = "2026-07"
